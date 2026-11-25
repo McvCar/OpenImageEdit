@@ -78,7 +78,13 @@ struct PreparedLayer {
     /// 剪贴蒙版（PSD 的 clipping 字节：0 = 基底，1 = 剪贴到下层）。
     clipping: bool,
     blend: editcore::BlendMode,
-    planes: [Vec<u8>; 4],
+    /// 已经编码好的通道数据：`(channel_id, compression, data)`。
+    ///
+    /// `compression` = 0（RAW，data 就是平面字节）或 1（RLE，data 是
+    /// 「每扫描行 u16 长度表 + PackBits 行数据」）。逐通道挑更小的那个：
+    /// 界面稿大片纯色，RLE 通常只有 RAW 的 1/5 —— 全 RAW 写回会让 118MB
+    /// 的稿子膨胀到 192MB。
+    channels: Vec<(i16, u16, Vec<u8>)>,
     /// 图层蒙版（`-2` 通道 + 它自己的矩形）。
     mask: Option<PreparedMask>,
     /// 混合颜色带（Blend If）：全默认时 `None`，写回长度 0。
@@ -103,8 +109,82 @@ struct PreparedMask {
     right: i32,
     /// 蒙版矩形外的取值（PS 只存 0 / 255）。
     default: u8,
-    /// 灰度平面，行优先，长度 = 宽 × 高。
-    plane: Vec<u8>,
+}
+
+/// PackBits 一行（Photoshop 的 RLE 行编码）。
+///
+/// 控制字节 n：0..=127 → 后面 n+1 个字节原样复制；129..=255 → 下一个字节
+/// 重复 257-n 次（最长 128）。这是 TIFF/Psd 共用的 PackBits，不是 LZW。
+fn packbits(row: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(row.len() / 2 + 2);
+    let mut i = 0usize;
+    while i < row.len() {
+        // 先看这一段连续相同有多长
+        let mut run = 1usize;
+        while i + run < row.len() && run < 128 && row[i + run] == row[i] {
+            run += 1;
+        }
+        if run >= 3 {
+            out.push((257 - run) as u8);
+            out.push(row[i]);
+            i += run;
+            continue;
+        }
+        // 不是连续段：攒一段「原样复制」，但遇到 3 个连续相同就收手
+        let start = i;
+        let mut n = 0usize;
+        while i < row.len() && n < 128 {
+            let mut r = 1usize;
+            while i + r < row.len() && r < 3 && row[i + r] == row[i] {
+                r += 1;
+            }
+            if r >= 3 {
+                break;
+            }
+            i += 1;
+            n += 1;
+        }
+        if n == 0 {
+            // 理论上走不到（run 只有 1/2 时 n 至少 1），保险起见推一个字节
+            out.push(0);
+            out.push(row[i]);
+            i += 1;
+            continue;
+        }
+        out.push((n - 1) as u8);
+        out.extend_from_slice(&row[start..start + n]);
+    }
+    out
+}
+
+/// 把一个 `w × h` 平面编码成 PSD 通道数据，返回 `(compression, data)`。
+///
+/// 逐行做 PackBits 并写行长度表；RLE 不比 RAW 小（或某行超过 u16 上限）时
+/// 退回 RAW，保证写入的一定是合法数据。
+fn encode_channel(plane: &[u8], w: usize, h: usize) -> (u16, Vec<u8>) {
+    if w == 0 || h == 0 || plane.len() < w * h {
+        return (0, plane.to_vec());
+    }
+    let mut rows: Vec<u16> = Vec::with_capacity(h);
+    let mut payload: Vec<u8> = Vec::new();
+    for y in 0..h {
+        let enc = packbits(&plane[y * w..(y + 1) * w]);
+        if enc.len() > u16::MAX as usize {
+            return (0, plane.to_vec());
+        }
+        rows.push(enc.len() as u16);
+        payload.extend_from_slice(&enc);
+    }
+    let rle_len = rows.len() * 2 + payload.len();
+    if rle_len >= plane.len() {
+        return (0, plane.to_vec());
+    }
+    let mut data = Vec::with_capacity(rle_len);
+    for r in rows {
+        data.extend_from_slice(&r.to_be_bytes());
+    }
+    data.extend_from_slice(&payload);
+    (1, data)
 }
 
 /// 一条 PSD 层记录：真图层，或者分组的分隔记录（文件夹行 / 组底边界）。
@@ -206,6 +286,34 @@ fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeErr
                 planes[3].push(raw[idx + 3]);
             }
         }
+        // 通道先各自编码（RAW / RLE 取小），声明长度与数据段都从这里来。
+        let mut channels: Vec<(i16, u16, Vec<u8>)> = Vec::with_capacity(5);
+        for (id, plane) in [
+            (0i16, &planes[0]),
+            (1, &planes[1]),
+            (2, &planes[2]),
+            (-1, &planes[3]),
+        ] {
+            let (comp, data) = encode_channel(plane, w as usize, h as usize);
+            channels.push((id, comp, data));
+        }
+        // 蒙版按它自己的矩形原样写：模型里的蒙版已经裁剪到画布范围，
+        // 矩形外默认色（`default`）也要一起保留，否则重开会藏掉内容。
+        let mask = layer.mask.as_ref().and_then(|m| {
+            let (mw, mh) = m.image.dimensions();
+            if mw == 0 || mh == 0 {
+                return None;
+            }
+            let (comp, data) = encode_channel(m.image.as_raw(), mw as usize, mh as usize);
+            channels.push((-2, comp, data));
+            Some(PreparedMask {
+                top: m.offset.1,
+                left: m.offset.0,
+                bottom: m.offset.1 + mh as i32, // boundary (parser subtracts one)
+                right: m.offset.0 + mw as i32,  // boundary (parser subtracts one)
+                default: m.default,
+            })
+        });
         out.push(PreparedLayer {
             top: ny0 as i32,
             left: nx0 as i32,
@@ -223,23 +331,8 @@ fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeErr
             visible: doc.layer_display_visible(idx),
             clipping: layer.clipping,
             blend: layer.blend,
-            planes,
-            // 蒙版按它自己的矩形原样写：模型里的蒙版已经裁剪到画布范围，
-            // 矩形外默认色（`default`）也要一起保留，否则重开会藏掉内容。
-            mask: layer.mask.as_ref().and_then(|m| {
-                let (mw, mh) = m.image.dimensions();
-                if mw == 0 || mh == 0 {
-                    return None;
-                }
-                Some(PreparedMask {
-                    top: m.offset.1,
-                    left: m.offset.0,
-                    bottom: m.offset.1 + mh as i32, // boundary (parser subtracts one)
-                    right: m.offset.0 + mw as i32,  // boundary (parser subtracts one)
-                    default: m.default,
-                    plane: m.image.as_raw().clone(),
-                })
-            }),
+            channels,
+            mask,
             blend_if: layer.blend_if.clone(),
             knockout: layer.knockout,
             transparency_shapes: layer.transparency_shapes,
@@ -295,17 +388,19 @@ fn blend_key(mode: editcore::BlendMode) -> &'static [u8; 4] {
 /// extra data). Channel DATA bytes follow ALL records, so `encode_psd` emits
 /// them after this has run for every layer.
 fn write_layer_record(out: &mut Vec<u8>, l: &PreparedLayer) -> Result<(), crate::DecodeError> {
-    // Each raw channel = 2-byte compression marker + one byte per layer pixel.
-    // The declared `channel_length` INCLUDES the 2-byte marker: the parser
-    // computes `channel_length - 2` to obtain the planar byte count.
-    let channel_len = 2u64 + l.planes[0].len() as u64;
-    if channel_len > u32::MAX as u64 {
-        return Err(crate::DecodeError::Psd("层通道数据过大".into()));
+    // 声明长度含 2 字节压缩标记（解析端按 `channel_length - 2` 取数据长度）。
+    let mut decls: Vec<(i16, u32)> = Vec::with_capacity(l.channels.len());
+    for (id, _, data) in &l.channels {
+        let len = 2u64 + data.len() as u64;
+        if len > u32::MAX as u64 {
+            return Err(crate::DecodeError::Psd("层通道数据过大".into()));
+        }
+        decls.push((*id, len as u32));
     }
     write_record(
         out,
         (l.top, l.left, l.bottom, l.right),
-        channel_len as u32,
+        &decls,
         blend_key(l.blend),
         l.opacity,
         l.clipping,
@@ -347,7 +442,8 @@ fn write_divider_record(
     write_record(
         out,
         (0, 0, 0, 0),
-        2, // 空通道：只有 2 字节压缩标记
+        // 空通道：4 条各只有 2 字节压缩标记（分隔记录不带像素）
+        &[(0, 2), (1, 2), (2, 2), (-1, 2)],
         record_blend,
         opacity,
         false,
@@ -368,7 +464,7 @@ fn write_divider_record(
 fn write_record(
     out: &mut Vec<u8>,
     rect: (i32, i32, i32, i32),
-    channel_len: u32,
+    channel_decls: &[(i16, u32)],
     blend: &[u8; 4],
     opacity: u8,
     clipping: bool,
@@ -387,20 +483,10 @@ fn write_record(
     push_i32(out, left);
     push_i32(out, bottom); // exclusive (parser subtracts one)
     push_i32(out, right);  // exclusive (parser subtracts one)
-    // 有蒙版时多声明一条 `-2` 通道；它的长度按**蒙版矩形**（而不是图层矩形）算。
-    let mut channels: Vec<(i16, u32)> = vec![
-        (0, channel_len),
-        (1, channel_len),
-        (2, channel_len),
-        (-1, channel_len),
-    ];
-    if let Some(m) = mask {
-        channels.push((-2, 2 + m.plane.len() as u32));
-    }
-    push_u16(out, channels.len() as u16);
-    for (id, len) in channels {
-        push_i16(out, id);
-        push_u32(out, len);
+    push_u16(out, channel_decls.len() as u16);
+    for (id, len) in channel_decls {
+        push_i16(out, *id);
+        push_u32(out, *len);
     }
     push_bytes(out, b"8BIM");
     push_bytes(out, blend);
@@ -775,14 +861,9 @@ pub fn encode_psd(doc: &Document, _quality: u8) -> Result<Vec<u8>, crate::Decode
     for record in &records {
         match record {
             PsdRecord::Layer(l) => {
-                for plane in &l.planes {
-                    push_u16(&mut layer_info, 0); // compression = RAW
-                    push_bytes(&mut layer_info, plane);
-                }
-                // 蒙版通道（`-2`）的数据跟在 RGBA 之后，按声明的顺序。
-                if let Some(m) = &l.mask {
-                    push_u16(&mut layer_info, 0);
-                    push_bytes(&mut layer_info, &m.plane);
+                for (_, compression, data) in &l.channels {
+                    push_u16(&mut layer_info, *compression);
+                    push_bytes(&mut layer_info, data);
                 }
             }
             PsdRecord::Divider { .. } => {
@@ -1115,6 +1196,73 @@ mod tests {
         assert!(!folded.visible, "合成真值仍是隐藏（祖先组）");
         let closed = set.layers.iter().find(|l| l.name == "自关").expect("层");
         assert!(!closed.own_visible, "自己关掉的成员必须保持隐藏");
+    }
+
+    /// 2h) PackBits 通道编码：纯色/大段重复必须走 RLE 且能原样解回来；
+    /// 噪声数据 RLE 不划算时必须退回 RAW。写回体积全靠这一条（真实稿
+    /// 全 RAW 是 192MB，RLE 后 35MB）。
+    #[test]
+    fn channel_encoding_picks_rle_and_round_trips() {
+        fn unpack(data: &[u8], w: usize, h: usize) -> Vec<u8> {
+            let mut rows = Vec::with_capacity(h);
+            for y in 0..h {
+                rows.push(u16::from_be_bytes([data[2 * y], data[2 * y + 1]]) as usize);
+            }
+            let mut off = 2 * h;
+            let mut out = Vec::with_capacity(w * h);
+            for rl in rows {
+                let row = &data[off..off + rl];
+                off += rl;
+                let mut i = 0usize;
+                while i < row.len() {
+                    let n = row[i] as i32;
+                    i += 1;
+                    if n < 128 {
+                        for _ in 0..=n {
+                            out.push(row[i]);
+                            i += 1;
+                        }
+                    } else if n > 128 {
+                        let v = row[i];
+                        i += 1;
+                        for _ in 0..(257 - n) {
+                            out.push(v);
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        // 纯色：RLE 必须选上，且体积远小于 RAW
+        let (w, h) = (200usize, 40usize);
+        let flat = vec![7u8; w * h];
+        let (comp, data) = super::encode_channel(&flat, w, h);
+        assert_eq!(comp, 1, "纯色平面应走 RLE");
+        assert!(data.len() < flat.len() / 4, "RLE 体积 {} 不够小", data.len());
+        assert_eq!(unpack(&data, w, h), flat, "RLE 解回来必须逐字节一致");
+
+        // 横跨 128 边界的交替条纹 + 长短 run 混合
+        let mut mix = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                mix.push(if (x / 3 + y) % 5 == 0 { 0 } else { (x % 7) as u8 * 30 });
+            }
+        }
+        let (comp, data) = super::encode_channel(&mix, w, h);
+        assert_eq!(comp, 1);
+        assert_eq!(unpack(&data, w, h), mix);
+
+        // 噪声：RLE 通常不划算 → 必须退回 RAW（compression = 0）
+        let mut noise = Vec::with_capacity(w * h);
+        let mut s = 12345u32;
+        for _ in 0..w * h {
+            s = s.wrapping_mul(1103515245).wrapping_add(12345);
+            noise.push((s >> 16) as u8);
+        }
+        let (comp, data) = super::encode_channel(&noise, w, h);
+        assert_eq!(comp, 0, "噪声平面应退回 RAW");
+        assert_eq!(data, noise);
     }
 
     /// 2f) 挖空写回：`8BIMknko` 4 字节（1 浅 / 2 深），关闭时不写键，

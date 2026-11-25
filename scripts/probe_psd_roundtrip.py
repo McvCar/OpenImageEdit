@@ -141,10 +141,42 @@ def parse_psd(path):
             "channels": channels,
             "mask_rect": mask_rect,
         })
+
+    # 通道数据段：紧跟记录之后，按「层顺序 × 声明顺序」连续排布。这里逐条
+    # 校验长度：RAW(0) 必须正好是 w*h；RLE(1) 必须是「行长度表 + 各行数据」。
+    channel_checks = []
+    data_start = o
+    o = data_start
+    for l in layers:
+        top, left, bottom, right = l["rect"]
+        for cid, clen in l["channels"]:
+            if o + clen > len(b):
+                channel_checks.append((l["name"], cid, -1, False, clen))
+                o += clen
+                continue
+            comp = u16(b, o)
+            body = b[o + 2:o + clen]
+            if cid == -2 and l["mask_rect"]:
+                r = l["mask_rect"]
+                w, h = r[3] - r[1], r[2] - r[0]
+            else:
+                w, h = right - left, bottom - top
+            ok = True
+            if comp == 0:
+                ok = len(body) == w * h
+            elif comp == 1:
+                if h == 0 or len(body) < 2 * h:
+                    ok = False
+                else:
+                    rows = struct.unpack_from(">%dH" % h, body, 0)
+                    ok = len(body) == 2 * h + sum(rows)
+            channel_checks.append((l["name"], cid, comp, ok, clen))
+            o += clen
+
     return {
         "width": width, "height": height, "depth": depth, "mode": mode,
         "layers": layers, "info_len": info_len, "section_end": section_end,
-        "size": len(b),
+        "size": len(b), "channel_checks": channel_checks,
     }
 
 
@@ -254,25 +286,12 @@ def phase_raw():
         problems.append("找不到 %s" % TOGGLED_NAME)
     elif toggled["visible"]:
         problems.append("编辑后的隐藏状态没写回（flags=%d）" % toggled["flags"])
-    # Every declared channel length must include the 2-byte compression marker.
-    # 蒙版通道（`-2`）按**蒙版自己的矩形**存，不是图层矩形，长度单独算。
-    for l in info["layers"]:
-        w = l["rect"][3] - l["rect"][1]
-        h = l["rect"][2] - l["rect"][0]
-        for cid, clen in l["channels"]:
-            if cid == -2:
-                r = l["mask_rect"]
-                if r is None:
-                    problems.append("%s 声明了蒙版通道但没有蒙版矩形" % l["name"])
-                    continue
-                mw, mh = r[3] - r[1], r[2] - r[0]
-                if clen != 2 + mw * mh:
-                    problems.append("%s 蒙版通道长度 %d != 2+%d*%d"
-                                    % (l["name"], clen, mw, mh))
-            elif clen != 2 + w * h:
-                problems.append("%s 通道长度 %d != 2+%d*%d"
-                                % (l["name"], clen, w, h))
-                break
+    # Every declared channel length must match its data: RAW = w*h, RLE =
+    # 「行长度表 + 各行数据」（蒙版通道按**蒙版自己的矩形**算，不是图层矩形）。
+    for name, cid, comp, ok, clen in info["channel_checks"]:
+        if not ok:
+            problems.append("%s 通道 %d（compression=%d，声明 %d 字节）长度不对"
+                            % (name, cid, comp, clen))
     print("  canvas=%dx%d layers=%d names=%s" % (
         info["width"], info["height"], len(info["layers"]), names))
     return problems

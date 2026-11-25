@@ -461,9 +461,9 @@ def phase_b():
     adj_b = sum(v for k, v in kb.items() if k in ADJUST_KINDS)
     rec("B14", "调整层保留", "PASS" if adj_a == adj_b else "WARN",
         "调整层 %d -> %d" % (adj_a, adj_b))
-    rec("B15", "文件体积", "PASS" if os.path.getsize(work) <
-        os.path.getsize(SRC) * 2 else "WARN",
-        "%.1f MB -> %.1f MB（写入用无压缩 RAW）" % (
+    rec("B15", "文件体积", "PASS" if os.path.getsize(work) <=
+        os.path.getsize(SRC) * 1.1 else "WARN",
+        "%.1f MB -> %.1f MB（逐通道 RAW/RLE 取小）" % (
             os.path.getsize(SRC) / 1e6, os.path.getsize(work) / 1e6))
 
     # B16 连续保存两次层数不增长
