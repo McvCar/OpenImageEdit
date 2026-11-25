@@ -118,6 +118,10 @@ enum PsdRecord {
     Divider {
         name: String,
         section: u32,
+        /// 组自己的显隐。**必须写回**：组的显隐只活在这条文件夹记录的
+        /// flags 上（成员自己的旗标在 PS 里是不动的），漏掉就把整棵
+        /// 「隐藏的组」变成可见 —— 真实稿里 24 个隐藏组会一次性全部冒出来。
+        visible: bool,
         /// 已经是 4 字节 PSD 键：穿透组要写 `pass`，不能退化成 `norm`。
         blend: &'static [u8; 4],
         opacity: u8,
@@ -209,7 +213,14 @@ fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeErr
             right: nx1 as i32,  // exclusive (parser subtracts one)
             name: layer.name.clone(),
             opacity: (layer.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
-            visible: layer.visible,
+            // ★ 写「图层自身的可见意愿」，不是合成真值。
+            //
+            // 读取时为了让画布与 PS 合并图一致，会把祖先组的隐藏折叠进成员的
+            // `visible`（渲染只认它）。如果保存时照抄这个折叠值，一层「被组藏
+            // 起来、自己眼睛是开的」图层就会被写成**自身隐藏**：保存再打开，
+            // 把组点亮也不会恢复它，等于把组结构烧成了逐层硬隐藏。真实稿里
+            // 一眼就是 58 → 465 个隐藏层。
+            visible: doc.layer_display_visible(idx),
             clipping: layer.clipping,
             blend: layer.blend,
             planes,
@@ -324,6 +335,7 @@ fn write_divider_record(
     out: &mut Vec<u8>,
     name: &str,
     section: u32,
+    visible: bool,
     blend: &'static [u8; 4],
     opacity: u8,
     raw_fx: Option<&[u8]>,
@@ -339,7 +351,8 @@ fn write_divider_record(
         record_blend,
         opacity,
         false,
-        8,
+        // 与图层同一套语义：bit1 置位 = 隐藏。
+        if visible { 8 } else { 8 | 2 },
         name,
         None,
         None,
@@ -546,6 +559,7 @@ fn prepare_records(doc: &editcore::Document, layers: Vec<PreparedLayer>) -> Vec<
                 records.push(PsdRecord::Divider {
                     name: group.name.clone(),
                     section: if group.collapsed { 2 } else { 1 },
+                    visible: group.visible,
                     blend: group_blend_key(group),
                     opacity: group_opacity(group),
                     raw_fx: group_style_passthrough(doc, group),
@@ -557,6 +571,7 @@ fn prepare_records(doc: &editcore::Document, layers: Vec<PreparedLayer>) -> Vec<
             records.push(PsdRecord::Divider {
                 name: "</Layer group>".to_string(),
                 section: 3,
+                visible: true,
                 blend: b"norm",
                 opacity: 255,
                 raw_fx: None,
@@ -571,6 +586,7 @@ fn prepare_records(doc: &editcore::Document, layers: Vec<PreparedLayer>) -> Vec<
             records.push(PsdRecord::Divider {
                 name: group.name.clone(),
                 section: if group.collapsed { 2 } else { 1 },
+                visible: group.visible,
                 blend: group_blend_key(group),
                 opacity: group_opacity(group),
                 raw_fx: group_style_passthrough(doc, group),
@@ -586,6 +602,7 @@ fn prepare_records(doc: &editcore::Document, layers: Vec<PreparedLayer>) -> Vec<
         records.push(PsdRecord::Divider {
             name: "</Layer group>".to_string(),
             section: 3,
+            visible: true,
             blend: b"norm",
             opacity: 255,
             raw_fx: None,
@@ -593,6 +610,7 @@ fn prepare_records(doc: &editcore::Document, layers: Vec<PreparedLayer>) -> Vec<
         records.push(PsdRecord::Divider {
             name: group.name.clone(),
             section: if group.collapsed { 2 } else { 1 },
+            visible: group.visible,
             blend: group_blend_key(group),
             opacity: group_opacity(group),
             raw_fx: group_style_passthrough(doc, group),
@@ -736,6 +754,7 @@ pub fn encode_psd(doc: &Document, _quality: u8) -> Result<Vec<u8>, crate::Decode
             PsdRecord::Divider {
                 name,
                 section,
+                visible,
                 blend,
                 opacity,
                 raw_fx,
@@ -743,6 +762,7 @@ pub fn encode_psd(doc: &Document, _quality: u8) -> Result<Vec<u8>, crate::Decode
                 &mut layer_info,
                 name,
                 *section,
+                *visible,
                 *blend,
                 *opacity,
                 raw_fx.as_deref(),
@@ -1038,6 +1058,63 @@ mod tests {
         let set = crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
             .expect("decode_psd_layers");
         assert_eq!(set.layers[0].blend_if.as_ref(), Some(&want));
+    }
+
+    /// 2g) 组显隐 + 成员「自身意愿」写回。
+    ///
+    /// 真实稿（0302-界面UI-1.psd）里踩过两次：
+    ///  1. 组的显隐只活在文件夹记录的 flags 上。漏写 → 24 个隐藏组全部冒出来。
+    ///  2. 读取时把祖先组的隐藏折叠进成员的 `visible`（渲染只认它）。保存时
+    ///     照抄这个折叠值 → 成员被写成「自身隐藏」，把组点亮也不恢复，
+    ///     58 个隐藏层变成 465 个。
+    #[test]
+    fn hidden_group_and_folded_member_visibility_round_trip() {
+        use editcore::{BlendMode, PsdGroupSeed, PsdLayerSeed};
+        let (cw, ch) = (6u32, 6u32);
+        let make = |name: &str, visible: bool, own: bool| PsdLayerSeed {
+            name: name.into(),
+            offset: (0, 0),
+            image: solid(cw, ch, [10, 20, 30, 255]),
+            visible,
+            own_visible: own,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            group: Some(1),
+            mask: None,
+            clipping: false,
+            clip_shape: None,
+            style: None,
+            blend_if: None,
+            knockout: editcore::Knockout::None,
+            transparency_shapes: true,
+            synthetic: false,
+        };
+        // 组隐藏：成员①自己的眼睛是开的（被折叠成 false），成员②本来就隐藏。
+        let doc = Document::from_psd_layers_with_groups(
+            (cw, ch),
+            vec![make("自开", false, true), make("自关", false, false)],
+            vec![PsdGroupSeed {
+                psd_id: 1,
+                parent: None,
+                name: "隐藏组".into(),
+                collapsed: false,
+                visible: false,
+                blend: BlendMode::Normal,
+                opacity: 1.0,
+                pass_through: false,
+                raw_style: None,
+            }],
+        );
+        let bytes = encode_psd(&doc, 90).expect("encode_psd");
+        let set = crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
+            .expect("decode_psd_layers");
+        let group = set.groups.iter().find(|g| g.name == "隐藏组").expect("组");
+        assert!(!group.visible, "隐藏组必须把 bit1 写出去");
+        let folded = set.layers.iter().find(|l| l.name == "自开").expect("层");
+        assert!(folded.own_visible, "被组折叠的成员，自身旗标仍应是可见");
+        assert!(!folded.visible, "合成真值仍是隐藏（祖先组）");
+        let closed = set.layers.iter().find(|l| l.name == "自关").expect("层");
+        assert!(!closed.own_visible, "自己关掉的成员必须保持隐藏");
     }
 
     /// 2f) 挖空写回：`8BIMknko` 4 字节（1 浅 / 2 深），关闭时不写键，
