@@ -82,30 +82,19 @@ pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -
     Size::new(w, h)
 }
 
-/// GPU 拖动三明治纹理的目标尺寸：按**显示物理像素**烘，不受画布原生
-/// 分辨率钳制。
+/// GPU 拖动三明治纹理的目标尺寸：按**画布分辨率**烘（与落定帧同一 target）。
 ///
-/// 与 [`preview_target`] 的区别是故意的：落定帧需要「放大时 target 固定在
-/// 画布分辨率」来让滚轮缩放复用同一帧（避免卡顿），但拖动期纹理按画布
-/// 分辨率烘完后要被 QML `Stretch` 到放大显示区 —— 这是一次真实的上采样：
-/// `smooth` 把硬切透明边插值成半透明、透出棋盘格白格（白线），`nearest`
-/// 则保留硬边但整幅像素化（粗糙）。两者不可兼得。
+/// ★退回 canvas cap 的理由：按 `display × dpr` 烘（c44f41e）在高倍缩放下
+/// 内存爆炸 —— 400% 时三张纹理各 7704×4436 ≈ 131MB，合计 392MB，再加
+/// Qt 解码副本上 GB；150% 起手上采样 static 底层要 277ms（用户看到的
+/// 0.5s 延迟）。放大本来就不创造新细节，用 canvas 分辨率烘足够。
 ///
-/// 这里改为直接烘到 `display × dpr`（QML Image 的 `width × dpr`），QML 端
-/// `implicitWidth == width × dpr` 即 1:1 贴图，采样根本不发生 —— 白线与
-/// 粗糙同时消失。放大不创造新细节，但 CPU 合成器按面积权重重采样（见
-/// `resize_to`），比 QML 的 GPU 双线性更干净。只在拖动起手烘一次，代价可控。
-pub(in crate::bridge) fn gpu_texture_target(display: Size, dpr: f64) -> Size {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
-    let mut w = ((display.width as f64 * dpr).round() as u64).max(1) as u32;
-    let mut h = ((display.height as f64 * dpr).round() as u64).max(1) as u32;
-    let longest = w.max(h);
-    if longest > MAX_PREVIEW_EDGE {
-        let scale = MAX_PREVIEW_EDGE as f64 / longest as f64;
-        w = ((w as f64 * scale).round() as u32).max(1);
-        h = ((h as f64 * scale).round() as u32).max(1);
-    }
-    Size::new(w, h)
+/// 白线由 `aa96240` 的 `upsample_alpha_hard` 在 CPU 端保证 alpha 硬切，
+/// 不再依赖「物理像素烘 + QML 1:1」。QML 放大显示 canvas 纹理时用 nearest
+/// 采样，硬切边不会被插成半透明（见 CanvasView.qml 的 gpu 三纹理 smooth）。
+/// 落定帧本来就用 `preview_target`（canvas cap），两者 target 一致。
+pub(in crate::bridge) fn gpu_texture_target(canvas: Size, display: Size, dpr: f64) -> Size {
+    preview_target(display, canvas, dpr)
 }
 
 /// 把预览目标按长边钳到一个上限（拖动中的实时预览用），保持宽高比。
@@ -193,32 +182,37 @@ mod gpu_texture_target_tests {
     use crate::bridge::*;
 
     #[test]
-    fn upscale_uses_physical_display_not_canvas() {
-        // 放大档：纹理必须按显示物理像素烘，而不是钉在画布分辨率 ——
-        // 否则 QML Stretch 上采样会二选一：白线（smooth）或粗糙（nearest）。
-        let display = Size::new(600, 480); // 300×240 画布 @200%
-        assert_eq!(gpu_texture_target(display, 1.0), Size::new(600, 480));
+    fn upscale_caps_at_canvas() {
+        // 放大档：纹理钉在画布分辨率，不按显示物理像素 —— 后者在高倍缩放
+        // 下内存爆炸（400% 时三张纹理 392MB）且起手上采样 static 要 277ms。
+        // 白线由 aa96240 的 alpha 硬切 + QML nearest 保证，不依赖大纹理。
+        let canvas = Size::new(300, 240);
+        let display = Size::new(1200, 960); // 400%
+        assert_eq!(gpu_texture_target(canvas, display, 1.0), canvas);
     }
 
     #[test]
     fn downscale_matches_preview_target() {
         // 缩小时 display < canvas，两者一致，无额外上采样。
+        let canvas = Size::new(300, 240);
         let display = Size::new(150, 120);
-        assert_eq!(gpu_texture_target(display, 1.0), display);
+        assert_eq!(gpu_texture_target(canvas, display, 1.0), display);
     }
 
     #[test]
-    fn high_dpi_multiplies_display() {
-        let display = Size::new(880, 507);
-        assert_eq!(gpu_texture_target(display, 1.5), Size::new(1320, 761));
+    fn high_dpi_still_capped_by_canvas() {
+        // 高 DPI 但放大档仍不超画布分辨率。
+        let canvas = Size::new(880, 507);
+        let display = Size::new(1320, 761);
+        assert_eq!(gpu_texture_target(canvas, display, 1.5), canvas);
     }
 
     #[test]
-    fn giant_display_respects_max_edge() {
-        let display = Size::new(20000, 10000);
-        let t = gpu_texture_target(display, 1.0);
-        assert_eq!(t.width, 8192);
-        assert_eq!(t.height, 4096);
+    fn giant_canvas_respects_max_edge() {
+        let canvas = Size::new(12000, 8000);
+        let display = Size::new(15000, 10000);
+        let t = gpu_texture_target(canvas, display, 1.0);
+        assert_eq!(t, Size::new(8192, 5461));
     }
 }
 

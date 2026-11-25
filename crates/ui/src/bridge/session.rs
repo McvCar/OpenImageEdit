@@ -1854,10 +1854,10 @@ impl Session {
         let canvas = self.doc.canvas;
         // ★用 QML 传来的实际显示比例（见 [`display_from_scale`]），别用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
-        // ★拖动纹理按显示物理像素烘（不 cap 到画布分辨率）：QML 端 1:1 贴图，
-        //   smooth 采样不参与 —— 白线（透明边插值）与粗糙（nearest）同时根治。
-        //   落定帧仍用 preview_target（canvas cap），保留缩放帧复用优化。
-        let target = gpu_texture_target(display, dpr);
+        // ★拖动纹理按 canvas 分辨率烘（不按物理像素）：高倍缩放下避免内存
+        //   爆炸和起手上采样延迟。白线由 aa96240 的 alpha 硬切 + QML nearest
+        //   保证，不依赖物理像素烘。
+        let target = gpu_texture_target(canvas, display, dpr);
         if target.pixels() == 0 {
             return false;
         }
@@ -2126,8 +2126,8 @@ impl Session {
         let canvas = self.doc.canvas;
         // ★同 `gpu_begin`：显示尺寸取 QML 的实际比例，不用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
-        // ★同 `gpu_begin`：拖动纹理按显示物理像素烘，QML 1:1 贴图。
-        let target = gpu_texture_target(display, dpr);
+        // ★同 `gpu_begin`：拖动纹理按 canvas 分辨率烘。
+        let target = gpu_texture_target(canvas, display, dpr);
         if target.pixels() == 0 {
             return false;
         }

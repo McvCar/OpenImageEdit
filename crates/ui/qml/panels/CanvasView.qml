@@ -633,12 +633,12 @@ Item {
         fillMode: Image.Stretch
         cache: false
         asynchronous: true
-        // ★纹理已按显示物理像素烘（见 gpu_texture_target），implicitWidth
-        //   恒等于 width*dpr → 1:1 贴图，采样不发生：白线（透明边插值）和
-        //   粗糙（nearest 像素化）同时根治。smooth 只在万一尺寸差 1px 时
-        //   兜底防锯齿，正常路径下不参与。
-        smooth: Math.abs(implicitWidth - width * dpr) > 0.5
-                || Math.abs(implicitHeight - height * dpr) > 0.5
+        // ★纹理按 canvas 分辨率烘（省内存/避免起手上采样延迟），放大显示
+        //   时 implicitWidth < width*dpr。此时必须 nearest：smooth 会把硬切
+        //   alpha 边（aa96240 已保证二值）插成半透明、透出棋盘格白格 → 白线。
+        //   缩小/1:1（纹理≥显示物理像素）仍用 smooth 防锯齿。
+        smooth: implicitWidth >= width * dpr - 0.5
+                && implicitHeight >= height * dpr - 0.5
         // 记下「解好的是哪个 URL」：`texReady` 靠它区分「新纹理还没解」和
         // 「旧纹理的 Ready 状态还没被重置」（见 texReady 的注释）。
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyStatic = source.toString()
@@ -673,9 +673,11 @@ Item {
         fillMode: oneToOne ? Image.Pad : Image.Stretch
         cache: false
         asynchronous: true
-        // ★同 gpuStatic：纹理按物理像素烘 → 1:1 贴图，白线与粗糙都消失。
-        //   smooth 只在尺寸不相等（差 1px 兜底）时开启。
-        smooth: !oneToOne
+        // ★同 gpuStatic：canvas 纹理放大时必须 nearest（smooth 会把硬切
+        //   alpha 边插成半透明 → 白线）。oneToOne 的 Pad 快路径保留；
+        //   只有「缩小或差 1px」(纹理≥显示物理像素) 才 smooth。
+        smooth: implicitWidth >= width * dpr - 0.5
+                && implicitHeight >= height * dpr - 0.5
         // 纯平移走 x/y；矩阵通道留给 P1-A 的缩放 / 旋转统一采样器。
         transformOrigin: Item.TopLeft
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyActive = source.toString()
@@ -691,10 +693,10 @@ Item {
         fillMode: Image.Stretch
         cache: false
         asynchronous: true
-        // ★同 gpuStatic：纹理按物理像素烘 → 1:1 贴图，白线（切出块贴透明洞
-        //   的硬切边被 smooth 插值透棋盘格）根治。smooth 仅差 1px 时兜底。
-        smooth: Math.abs(implicitWidth - width * dpr) > 0.5
-                || Math.abs(implicitHeight - height * dpr) > 0.5
+        // ★同 gpuStatic：canvas 纹理放大时必须 nearest，否则硬切透明边被
+        //   smooth 插值透出棋盘格白格（白线）。缩小/1:1 才用 smooth。
+        smooth: implicitWidth >= width * dpr - 0.5
+                && implicitHeight >= height * dpr - 0.5
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyAbove = source.toString()
     }
 }
