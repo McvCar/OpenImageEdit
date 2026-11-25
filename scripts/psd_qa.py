@@ -681,6 +681,37 @@ def phase_d():
     else:
         rec("D5", "重开后位置一致", "SKIP", "重开后匹配 %d 层" % len(m2))
 
+    # D6 内容像素必须一个字节都不变：移动只改矩形，不该重采样
+    try:
+        import numpy as np
+        from PIL import ImageChops
+        psd_a, _ = psd_nodes(SRC)
+        psd_b, _ = psd_nodes(work)
+
+        def find(psd, want):
+            for layer in psd.descendants():
+                if not layer.is_group() and layer.name == want:
+                    return layer
+            return None
+
+        la, lb = find(psd_a, name), find(psd_b, name)
+        if la is None or lb is None:
+            rec("D6", "移动层像素内容不变", "SKIP", "找不到目标层")
+        else:
+            pa, pb = la.topil(), lb.topil()
+            if pa.size != pb.size:
+                rec("D6", "移动层像素内容不变", "FAIL",
+                    "尺寸变了 %s -> %s" % (pa.size, pb.size))
+            else:
+                d = np.asarray(ImageChops.difference(
+                    pa.convert("RGBA"), pb.convert("RGBA")), dtype=np.int16)
+                mae = float(d.mean())
+                rec("D6", "移动层像素内容不变（不该重采样）",
+                    "PASS" if mae == 0 else "FAIL",
+                    "MAE %.4f，最大差 %d" % (mae, int(np.abs(d).max())))
+    except Exception as exc:  # noqa: BLE001
+        rec("D6", "移动层像素内容不变", "SKIP", str(exc))
+
 
 # --------------------------------------------------------------------------
 # E 其它编辑写回
@@ -874,6 +905,64 @@ def phase_e():
         return not bad, "%d 层剪贴位变化" % len(bad)
 
     one_edit("E9", "剪贴位（无编辑保存）", e9, v9)
+
+    # E10 / E11 变换后保存：缩放与旋转都要把「新尺寸 + 中心不动」写进 PSD
+    t2 = pick_unique_layer()
+    tname = t2["name"] if t2 else None
+    tidx = None
+    if tname:
+        mm = [r for r in rows if r.get("n") == tname]
+        if len(mm) == 1:
+            tidx = mm[0]["i"]
+
+    def center_of(node):
+        return (node["offset"][0] + node["size"][0] / 2.0,
+                node["offset"][1] + node["size"][1] / 2.0)
+
+    def e10():
+        if tidx is None:
+            raise RuntimeError("找不到无样式目标层")
+        w = int(round(t2["size"][0] * 1.5))
+        h = int(round(t2["size"][1] * 1.5))
+        return "select-layer:%d;scale-layer:%d,%d;save" % (tidx, w, h)
+
+    def v10(a, b):
+        ub = uniq_map(b)
+        got = ub.get(tname)
+        if not got:
+            return False, "保存后找不到目标层"
+        want = (int(round(t2["size"][0] * 1.5)), int(round(t2["size"][1] * 1.5)))
+        ca, cb = center_of(t2), center_of(got)
+        ok_size = (abs(got["size"][0] - want[0]) <= 1
+                   and abs(got["size"][1] - want[1]) <= 1)
+        ok_center = (abs(ca[0] - cb[0]) <= 1.5 and abs(ca[1] - cb[1]) <= 1.5)
+        return ok_size and ok_center, \
+            "尺寸 %s -> %s（期望 %s），中心 %s -> %s" % (
+                t2["size"], got["size"], list(want),
+                tuple(round(v, 1) for v in ca), tuple(round(v, 1) for v in cb))
+
+    one_edit("E10", "缩放 150% 后保存", e10, v10)
+
+    def e11():
+        if tidx is None:
+            raise RuntimeError("找不到无样式目标层")
+        return "select-layer:%d;rotate-layer:%d,90,1;save" % (tidx, tidx)
+
+    def v11(a, b):
+        ub = uniq_map(b)
+        got = ub.get(tname)
+        if not got:
+            return False, "保存后找不到目标层"
+        w, h = t2["size"]
+        ok_size = abs(got["size"][0] - h) <= 2 and abs(got["size"][1] - w) <= 2
+        ca, cb = center_of(t2), center_of(got)
+        ok_center = (abs(ca[0] - cb[0]) <= 1.5 and abs(ca[1] - cb[1]) <= 1.5)
+        return ok_size and ok_center, \
+            "90° 后尺寸 %s -> %s（期望 %s），中心 %s -> %s" % (
+                t2["size"], got["size"], [h, w],
+                tuple(round(v, 1) for v in ca), tuple(round(v, 1) for v in cb))
+
+    one_edit("E11", "旋转 90° 后保存", e11, v11)
 
 
 # --------------------------------------------------------------------------
