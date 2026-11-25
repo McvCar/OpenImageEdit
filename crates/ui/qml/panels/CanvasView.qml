@@ -431,12 +431,12 @@ Flickable {
             // 编码；迟到的旧帧由 Qt 自己丢弃（request id 不匹配）。
             asynchronous: true
             fillMode: Image.Stretch
-            // ★与 GPU 拖动三纹理同一规则：放大档（纹理<显示物理像素）用
-            //   nearest，让「拖动中 → 落定」采样一致 —— 否则拖动帧 nearest
-            //   硬边、落定帧 smooth 插值，放手瞬间外接框差 1-2px，看起来就是
-            //   「沿移动轴细微缩放 / 拖动瞬间大小变了」。缩小/1:1 才 smooth。
-            smooth: implicitWidth >= width * dpr - 0.5
-                    && implicitHeight >= height * dpr - 0.5
+            // 平滑只在"真的在缩放"时开（两张同规则，换台时不会突然变糊）。
+            // ★先恢复平滑（用户优先画质）：放大档落定帧 smooth，与 GPU 拖动
+            //   帧 nearest 不一致 → 150% 放手可能差 1-2px；待缩放根因定位后
+            //   再统一，别用「全局 nearest」牺牲静态查看画质。
+            smooth: Math.abs(implicitWidth - width * dpr) > 0.5
+                    || Math.abs(implicitHeight - height * dpr) > 0.5
             onStatusChanged: previewImage.frameReady(previewA)
         }
 
@@ -449,9 +449,8 @@ Flickable {
             cache: false
             asynchronous: true
             fillMode: Image.Stretch
-            // ★同 previewA：与 GPU 拖动帧采样一致，消除放手 1-2px 跳变。
-            smooth: implicitWidth >= width * dpr - 0.5
-                    && implicitHeight >= height * dpr - 0.5
+            smooth: Math.abs(implicitWidth - width * dpr) > 0.5
+                    || Math.abs(implicitHeight - height * dpr) > 0.5
             onStatusChanged: previewImage.frameReady(previewB)
         }
 
