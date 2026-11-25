@@ -598,3 +598,43 @@ fn straighten_does_not_amplify_low_alpha_edge_to_white() {
             "50% 半透明还原偏差过大: {:?}", mid);
     assert_eq!(mid[3], 128);
 }
+
+#[test]
+fn upscale_hard_edge_alpha_stays_binary() {
+    // 框选区切出的硬边块放大：源 alpha 只有 0/255，输出也必须只有 0/255。
+    // 旧路径用 Triangle 插 alpha，边界出现 0.35/0.84 中间值 —— 高倍放大
+    // 叠在棋盘格白格上就是「切出块边缘的渐变白边」。
+    let mut img = RgbaImage::new(4, 1);
+    for x in 0..2 {
+        img.put_pixel(x, 0, image::Rgba([110, 35, 34, 255])); // 红块
+    }
+    for x in 2..4 {
+        img.put_pixel(x, 0, image::Rgba([0, 0, 0, 0])); // 透明洞
+    }
+    let out = resize_to(&img, Size::new(12, 1)); // 3 倍
+    for x in 0..12 {
+        let a = out.get_pixel(x, 0).0[3];
+        assert!(a == 0 || a == 255, "x={x} 出现中间 alpha {a}，会有渐变白边");
+    }
+    // 边界落在 x=6（源 x=2 映到输出 x=6），左侧红、右侧透明。
+    assert_eq!(out.get_pixel(5, 0).0[3], 255);
+    assert_eq!(out.get_pixel(6, 0).0[3], 0);
+}
+
+#[test]
+fn upscale_hard_edge_bleeds_rgb_not_black() {
+    // 透明区 RGB=0（挖洞后就是 0）。放大后贴着红块的透明邻域若保留 0，
+    // 半透明边缘 sample 会把红拉向黑 —— bleed 应让邻域 RGB 变成红色。
+    let mut img = RgbaImage::new(3, 1);
+    img.put_pixel(0, 0, image::Rgba([200, 30, 40, 255]));
+    img.put_pixel(1, 0, image::Rgba([0, 0, 0, 0]));
+    img.put_pixel(2, 0, image::Rgba([0, 0, 0, 0]));
+    let out = resize_to(&img, Size::new(9, 1)); // 3 倍
+    // 透明侧（输出 x>=3）的 RGB 必须接近红，而不是 0（否则放大有黑边）。
+    let edge = out.get_pixel(3, 0).0;
+    assert!(edge[0] >= 180 && edge[1] <= 60 && edge[2] <= 70,
+            "透明邻域 RGB 未 bleed 成前景红: {:?}", edge);
+    // 红块内部仍是纯红。
+    let inside = out.get_pixel(0, 0).0;
+    assert_eq!(inside, [200, 30, 40, 255]);
+}

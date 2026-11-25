@@ -79,19 +79,151 @@ pub fn resize_to(image: &RgbaImage, target: Size) -> RgbaImage {
     }
     let downscale = target.width < image.width() || target.height < image.height();
     if has_transparent_pixel(image) {
-        let pma = premultiply(image);
-        let scaled = if downscale {
-            downscale_box(&pma, target.width, target.height)
-        } else {
-            image::imageops::resize(&pma, target.width, target.height, FilterType::Triangle)
-        };
-        return unpremultiply(&scaled);
+        if downscale {
+            let pma = premultiply(image);
+            return unpremultiply(&downscale_box(&pma, target.width, target.height));
+        }
+        // ★上采样：alpha 必须走最近邻，否则硬切边（框选区切出的图层、挖空的
+        //   洞）的 0↔255 会被双线性插成 0.35 / 0.84 这类中间值，叠到棋盘格
+        //   白格上就是「放大后切出块边缘的渐变白边」。内容 RGB 仍要平滑
+        //   （整幅 nearest 会让照片像素化），所以分离处理：透明区 RGB 先向内
+        //   bleed，再在直通域对 RGB 做 Triangle，alpha 单独 nearest 取样。
+        return upsample_alpha_hard(image, target.width, target.height);
     }
     if downscale {
         downscale_box(image, target.width, target.height)
     } else {
         image::imageops::resize(image, target.width, target.height, FilterType::Triangle)
     }
+}
+
+/// 上采样含透明像素的位图：RGB 平滑、alpha 硬切。
+///
+/// 背景：imageops 的 Triangle 对 RGBA 四个通道一视同仁地双线性插值，硬切
+/// alpha 0↔255 交界必然出现 0.35/0.84 这类中间 alpha。高倍放大时这条带被
+/// 拉宽到好几个屏幕像素，叠在棋盘格白格上就是「框选区切出块边缘的渐变白
+/// 边」。整幅改 Nearest 虽能保住硬边，但照片内容会像素化（用户抱怨过）。
+///
+/// 分离处理两个通道：
+///   * alpha：最近邻取样 —— 源像素 alpha 只有 0/255（硬切）时输出仍是
+///     0/255，边界严格落在源像素网格上，不会产生半透明过渡。
+///   * RGB：先做 alpha bleed（把透明像素的 RGB 填成最近不透明邻居的颜色），
+///     再在直通域用 Triangle 平滑插值。bleed 保证透明区的 RGB 不是 0，
+///     放大时不会从洞里渗黑色/白色进有效内容；直通域插值让照片内容保持
+///     平滑不像素化。
+///
+/// 对羽化边（源 alpha 本就有中间值）：nearest alpha 会保留这些中间值，
+/// 放大后羽化带按源采样点呈阶梯，但不会有本来不存在的过渡色——羽毛边
+/// 本来就是软的，这是可接受的。
+fn upsample_alpha_hard(image: &RgbaImage, nw: u32, nh: u32) -> RgbaImage {
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 || nw == 0 || nh == 0 {
+        return RgbaImage::new(nw, nh);
+    }
+    let bled = bleed_alpha(image);
+    // RGB 走 Triangle 平滑；alpha 那一列稍后整列替换成 nearest 结果。
+    let mut scaled = image::imageops::resize(&bled, nw, nh, FilterType::Triangle);
+    // 最近邻取源像素：输出 (ox,oy) 中心映回源坐标，clamp 到边界内。
+    // ratio = src/dst；上采样时 ratio<1，多个输出像素映到同一源像素（台阶），
+    // 正是硬切边想要的「不插值」。
+    let rx = w as f64 / nw as f64;
+    let ry = h as f64 / nh as f64;
+    for oy in 0..nh {
+        let sy = (((oy as f64 + 0.5) * ry).floor() as u32).min(h - 1);
+        for ox in 0..nw {
+            let sx = (((ox as f64 + 0.5) * rx).floor() as u32).min(w - 1);
+            let a = bled.get_pixel(sx, sy).0[3];
+            scaled.get_pixel_mut(ox, oy).0[3] = a;
+        }
+    }
+    scaled
+}
+
+/// Alpha bleed：把每个透明像素（alpha=0）的 RGB 填成最近**不透明**邻居的
+/// 颜色，alpha 保持 0。这样上采样 Triangle 插值 RGB 时，透明区的RGB不会把
+/// 有效内容拉向黑色。用 Chamfer 距离变换的两遍扫描（左→右→右、上→下→上
+/// + 四个对角），O(w·h)，对 8192² 的图也只线性扫几趟。
+///
+/// 同时给 alpha<255 的半透明像素也做 bleed（取最近 alpha=255 的颜色），
+/// 因为半透明描边/文字的直通道 RGB 也可能是正确的前景色，插值时同样不该
+/// 被透明区的 RGB=0 污染。
+fn bleed_alpha(image: &RgbaImage) -> RgbaImage {
+    let (w, h) = image.dimensions();
+    let mut out = image.clone();
+    if w == 0 || h == 0 {
+        return out;
+    }
+    // 种子：alpha=255 的像素，RGB 作为扩散源。
+    // dist 用 u32 累加的平方距离近似（实际只需要比较谁更近）。
+    let INF = u32::MAX;
+    let mut best = vec![(INF, 0u8, 0u8, 0u8); w as usize * h as usize];
+    {
+        let raw = image.as_raw();
+        for (i, px) in raw.chunks_exact(4).enumerate() {
+            if px[3] == 255 {
+                best[i] = (0, px[0], px[1], px[2]);
+            }
+        }
+    }
+    let idx = |x: u32, y: u32| (y as usize) * (w as usize) + (x as usize);
+    // 前向扫描：来自上/左/左上/右上（距离平方近似用 max 边长，够比较）。
+    for y in 0..h {
+        for x in 0..w {
+            let i = idx(x, y);
+            if best[i].0 == 0 {
+                continue;
+            }
+            let mut cand = (INF, 0u8, 0u8, 0u8);
+            if x > 0 {
+                let n = best[idx(x - 1, y)];
+                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+            }
+            if y > 0 {
+                let n = best[idx(x, y - 1)];
+                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if x > 0 {
+                    let n = best[idx(x - 1, y - 1)];
+                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                }
+                if x + 1 < w {
+                    let n = best[idx(x + 1, y - 1)];
+                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                }
+            }
+            if cand.0 < best[i].0 { best[i] = cand; }
+        }
+    }
+    // 后向扫描：来自下/右/左下/右下，补齐前向看不到的方向。
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let i = idx(x, y);
+            let mut cand = best[i];
+            if x + 1 < w {
+                let n = best[idx(x + 1, y)];
+                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+            }
+            if y + 1 < h {
+                let n = best[idx(x, y + 1)];
+                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if x > 0 {
+                    let n = best[idx(x - 1, y + 1)];
+                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                }
+                if x + 1 < w {
+                    let n = best[idx(x + 1, y + 1)];
+                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                }
+            }
+            if cand.0 < best[i].0 { best[i] = cand; }
+        }
+    }
+    for (i, px) in out.pixels_mut().enumerate() {
+        let (d, r, g, b) = best[i];
+        if d != INF && px.0[3] < 255 {
+            px.0 = [r, g, b, px.0[3]];
+        }
+    }
+    out
 }
 
 /// 每个输出像素覆盖哪些源像素、各占多少（权重单位 1/256，每行合计 256）。
