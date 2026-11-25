@@ -5,6 +5,7 @@
 
 pub mod bridge;
 pub mod instance;
+pub mod rename;
 
 use std::time::Duration;
 
@@ -71,6 +72,71 @@ fn main() {
             println!("{line}");
         }
         return;
+    }
+
+    // 批量重命名独立入口（支持资源管理器右键级联菜单）
+    let rename_arg = args
+        .iter()
+        .find(|a| a.starts_with("--batch-rename") || *a == "--rename");
+    let is_batch_rename = rename_arg.is_some();
+    if is_batch_rename {
+        let mode = if let Some(arg) = rename_arg {
+            if let Some(m) = arg.strip_prefix("--batch-rename=") {
+                m.to_string()
+            } else {
+                "sort".to_string()
+            }
+        } else {
+            "sort".to_string()
+        };
+        let files: Vec<std::path::PathBuf> = args
+            .iter()
+            .filter(|a| !a.starts_with("--"))
+            .map(std::path::PathBuf::from)
+            .collect();
+
+        // 1. 若已有重命名窗口在运行，直接把文件交给它并退出当前进程
+        if rename::ipc::try_handoff(&mode, &files) {
+            println!("{{\"phase\":\"ui\",\"event\":\"rename-handoff-ok\"}}");
+            return;
+        }
+
+        // 2. 尝试抢占锁成为 Host 实例（协调资源管理器多选同时拉起的 N 个进程）
+        let lock_file = rename::ipc::rename_lock_file();
+        let mut acquired = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_file)
+            .is_ok();
+
+        if !acquired {
+            // 稍等可能正在起服的 Host 并重试交接
+            for _ in 0..50 {
+                std::thread::sleep(Duration::from_millis(20));
+                if rename::ipc::try_handoff(&mode, &files) {
+                    println!("{{\"phase\":\"ui\",\"event\":\"rename-handoff-retry-ok\"}}");
+                    return;
+                }
+            }
+            let _ = std::fs::remove_file(&lock_file);
+            acquired = true;
+        }
+
+        if acquired {
+            rename::ipc::start_server();
+            if let Ok(mut m) = rename::ipc::initial_mode().lock() {
+                *m = mode;
+            }
+            if !files.is_empty() {
+                rename::add_paths(&files);
+            }
+            // 稍等 120ms 收集多选同时拉起的其它进程交接过来的路径
+            std::thread::sleep(Duration::from_millis(120));
+            let pending = rename::ipc::drain_pending_files();
+            if !pending.is_empty() {
+                rename::add_paths(&pending);
+            }
+        }
     }
 
     // Single instance: a plain `imageedit.exe <image>` run (what Explorer's
@@ -151,7 +217,11 @@ fn main() {
     }
 
     if let Some(engine) = engine.as_mut() {
-        engine.load(&QUrl::from("qrc:/qt/qml/com/imageedit/qml/main.qml"));
+        if is_batch_rename {
+            engine.load(&QUrl::from("qrc:/qt/qml/com/imageedit/qml/RenameWindow.qml"));
+        } else {
+            engine.load(&QUrl::from("qrc:/qt/qml/com/imageedit/qml/main.qml"));
+        }
     }
     println!(
         "{{\"phase\":\"ui\",\"event\":\"qml-loaded\",\"ms\":{}}}",
@@ -160,5 +230,9 @@ fn main() {
 
     if let Some(app) = app.as_mut() {
         app.exec();
+    }
+
+    if is_batch_rename {
+        rename::ipc::stop_server();
     }
 }

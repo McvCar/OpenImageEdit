@@ -14,13 +14,16 @@
 
 use std::path::Path;
 
+use imageedit_thumb::ctxmenu::CLSID_CTXMENU;
 use imageedit_thumb::CLSID_THUMB_PROVIDER;
 use windows::core::{GUID, Interface, PCWSTR};
 use windows::Win32::Graphics::Gdi::{GetObjectW, BITMAP, HBITMAP, HGDIOBJ};
 use windows::Win32::System::Com::IClassFactory;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Shell::PropertiesSystem::IInitializeWithFile;
-use windows::Win32::UI::Shell::{IThumbnailProvider, WTS_ALPHATYPE, WTSAT_ARGB};
+use windows::Win32::UI::Shell::{
+    IExplorerCommand, IShellItemArray, IThumbnailProvider, WTS_ALPHATYPE, WTSAT_ARGB,
+};
 
 type DllGetClassObjectFn = unsafe extern "system" fn(
     *const GUID,
@@ -60,6 +63,10 @@ fn main() {
             mode = Mode::Unregister;
             return false;
         }
+        if a == "--ctxmenu" {
+            mode = Mode::CtxMenu;
+            return false;
+        }
         true
     });
 
@@ -67,6 +74,18 @@ fn main() {
     match mode {
         Mode::Register => exit_with(call_register(dll_path, true), "register"),
         Mode::Unregister => exit_with(call_register(dll_path, false), "unregister"),
+        Mode::CtxMenu => match run_ctxmenu(dll_path) {
+            Ok(lines) => {
+                for l in lines {
+                    println!("{l}");
+                }
+                println!("OK: ctxmenu chain");
+            }
+            Err(e) => {
+                eprintln!("FAILED: {e}");
+                std::process::exit(1);
+            }
+        },
         Mode::Render => {
             let input = match args.first() {
                 Some(p) => p.clone(),
@@ -93,6 +112,7 @@ enum Mode {
     Render,
     Register,
     Unregister,
+    CtxMenu,
 }
 
 fn exit_with(hr: windows::core::HRESULT, what: &str) {
@@ -101,6 +121,56 @@ fn exit_with(hr: windows::core::HRESULT, what: &str) {
     } else {
         eprintln!("{what}: FAILED {hr:?}");
         std::process::exit(1);
+    }
+}
+
+/// Drive the exact chain explorer.exe uses for the rename context menu:
+/// DllGetClassObject(ctxmenu CLSID) -> IClassFactory -> IExplorerCommand ->
+/// GetTitle + EnumSubCommands. Verifies the DLL export dispatch and vtables
+/// without touching the registry or restarting explorer.
+fn run_ctxmenu(dll_path: &Path) -> Result<Vec<String>, String> {
+    unsafe {
+        let lib = load_dll(dll_path).map_err(|e| e.to_string())?;
+        let addr = GetProcAddress(lib, windows::core::s!("DllGetClassObject"))
+            .ok_or("DllGetClassObject not found")?;
+        let get_class_object: DllGetClassObjectFn = std::mem::transmute(addr);
+
+        let factory_iid = IClassFactory::IID;
+        let mut factory_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hr = get_class_object(&CLSID_CTXMENU, &factory_iid, &mut factory_ptr);
+        if hr.is_err() {
+            return Err(format!("DllGetClassObject(ctxmenu): {hr:?}"));
+        }
+        let factory: IClassFactory = std::mem::transmute(factory_ptr);
+
+        let cmd: IExplorerCommand = factory
+            .CreateInstance(None)
+            .map_err(|e| format!("CreateInstance: {e}"))?;
+
+        let mut lines = Vec::new();
+        let pw = cmd
+            .GetTitle(None::<&IShellItemArray>)
+            .map_err(|e| format!("GetTitle: {e}"))?;
+        lines.push(format!("root title: {}", pw.to_string().map_err(|e| e.to_string())?));
+        windows::Win32::System::Com::CoTaskMemFree(Some(pw.as_ptr() as *const core::ffi::c_void));
+
+        let state = cmd
+            .GetState(None::<&IShellItemArray>, false)
+            .map_err(|e| format!("GetState: {e}"))?;
+        lines.push(format!("root state: {state} (0=ECS_ENABLED)"));
+
+        let e = cmd.EnumSubCommands().map_err(|e| format!("EnumSubCommands: {e}"))?;
+        loop {
+            let mut slot: [Option<IExplorerCommand>; 1] = [None];
+            let _ = e.Next(&mut slot, None);
+            let Some(sub) = slot[0].take() else { break };
+            let pw = sub
+                .GetTitle(None::<&IShellItemArray>)
+                .map_err(|e| format!("sub GetTitle: {e}"))?;
+            lines.push(format!("  sub: {}", pw.to_string().map_err(|e| e.to_string())?));
+            windows::Win32::System::Com::CoTaskMemFree(Some(pw.as_ptr() as *const core::ffi::c_void));
+        }
+        Ok(lines)
     }
 }
 

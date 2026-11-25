@@ -461,6 +461,33 @@ Rectangle {
 
             Rectangle { width: parent.width; height: 1; color: "#3c4043" }
 
+            // ---- 4b. 资源管理器批量重命名右键菜单 ----
+            Text {
+                text: "资源管理器右键菜单"
+                color: "#b8bcc0"
+                font.pixelSize: 12
+            }
+            CheckRow {
+                id: renameMenuCheck
+                label: "在资源管理器右击菜单中添加「批量重命名」"
+                property bool regActive: false
+                Component.onCompleted: regActive = bridge.rename_is_context_menu_registered()
+                checked: regActive
+                onToggled: {
+                    const next = !regActive
+                    bridge.rename_register_context_menu(next)
+                    regActive = bridge.rename_is_context_menu_registered()
+                }
+            }
+            Text {
+                width: parent.width
+                text: "开启后在文件或文件夹上右击即可看到「批量重命名」级联菜单（含数字序列、加前缀、加后缀、正则匹配替换命名）。"
+                color: "#8f96a3"
+                font.pixelSize: 11
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#3c4043" }
+
             // ---- 5. 尺子（测量坐标系）----
             Text {
                 text: "尺子 / 测量坐标"

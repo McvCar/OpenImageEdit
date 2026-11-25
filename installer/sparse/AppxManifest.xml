@@ -1,0 +1,92 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sparse (identity-only) package manifest for the Windows 11 *new* context
+  menu. Win11 only renders IExplorerCommand handlers registered through
+  package identity (windows.fileExplorerContextMenus); plain registry
+  shellex slots are probed but never shown in the new menu.
+
+  Built by scripts/build-sparse.ps1 into dist\imageedit-ctxmenu.msix,
+  signed with the repo's dev certificate, and registered per-user at
+  install time against the app directory (ExternalLocation). No admin
+  rights needed. The app binaries stay where the NSIS installer puts
+  them; this manifest only carries the COM + context-menu registrations.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="com desktop4 desktop5 uap uap10 rescap">
+
+  <Identity
+    Name="ImageEdit.ImageEdit"
+    Publisher="CN=ImageEdit"
+    Version="0.1.4.0"
+    ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>ImageEdit</DisplayName>
+    <PublisherDisplayName>ImageEdit</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Resources>
+    <Resource Language="en" />
+    <Resource Language="zh-CN" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Applications>
+    <Application
+      Id="ImageEdit"
+      Executable="imageedit.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        DisplayName="ImageEdit"
+        Description="ImageEdit 图片编辑器"
+        BackgroundColor="transparent"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        Square150x150Logo="Assets\Square150x150Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- The context-menu COM class lives in imageedit_thumb.dll
+             (crates/thumbnail/src/ctxmenu.rs); the CLSID must match
+             CLSID_CTXMENU_STR there. -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="ImageEdit 批量重命名">
+              <com:Class
+                Id="9F3D2A7C-5B1E-4C8A-A6D0-7E2F4B9C1D58"
+                Path="imageedit_thumb.dll"
+                ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="BatchRename" Clsid="9F3D2A7C-5B1E-4C8A-A6D0-7E2F4B9C1D58" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="BatchRename" Clsid="9F3D2A7C-5B1E-4C8A-A6D0-7E2F4B9C1D58" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>

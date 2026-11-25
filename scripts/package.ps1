@@ -220,12 +220,15 @@ $pruneDirs = @(
     'qml\QML',
     'qml\QtQuick\Controls',
     'qml\QtQuick\NativeStyle',
-    'qml\QtQuick\Effects',
     'qml\QtQuick\Particles',
     'qml\QtQuick\Shapes',
     'qml\QtQuick\VectorImage',
     'qml\QtQuick\LocalStorage',
     'qml\QtQuick\tooling',
+    # NOTE: qml\QtQuick\Effects (and Qt6QuickEffects.dll) must NOT be pruned -
+    # RenameWindow.qml imports QtQuick.Effects (MultiEffect); without it the
+    # batch-rename window fails to load ("module QtQuick.Effects is not
+    # installed" is only reported on stderr).
     'qml\QtQuick\Dialogs\quickimpl\qml\+Fusion',
     'qml\QtQuick\Dialogs\quickimpl\qml\+Imagine',
     'qml\QtQuick\Dialogs\quickimpl\qml\+Material',
@@ -248,7 +251,6 @@ $pruneFiles = @(
     'Qt6QuickControls2Universal.dll',
     'Qt6QuickControls2UniversalStyleImpl.dll',
     'Qt6QuickControls2WindowsStyleImpl.dll',
-    'Qt6QuickEffects.dll',
     'Qt6QuickShapes.dll',
     'Qt6LabsFolderListModel.dll',
     'Qt6Svg.dll',
@@ -279,6 +281,26 @@ if (-not $NoPrune) {
         }
     }
 }
+
+# RenameWindow.qml needs the Effects module; a prune-list regression would
+# only surface as a stderr-only QML load failure for end users.
+foreach ($req in 'qml\QtQuick\Effects', 'Qt6QuickEffects.dll') {
+    if (-not (Test-Path -LiteralPath (Join-Path $distDir $req))) {
+        throw "required Qt piece missing in dist: $req"
+    }
+}
+
+# ---- Win11 new-menu sparse package ----------------------------------------
+# Identity-only MSIX so Explorer's new context menu renders the batch-rename
+# IExplorerCommand (registry shellex slots alone are probed but never shown).
+# The installer ships msix + cer + register script + Assets/; the manifest
+# resolves imageedit.exe and Assets/ from ExternalLocation = install dir.
+Write-Host '==> sparse package' -ForegroundColor Cyan
+& (Join-Path $PSScriptRoot 'build-sparse.ps1')
+Copy-Item (Join-Path $repoRoot 'dist\imageedit-ctxmenu.msix') $distDir -Force
+Copy-Item (Join-Path $repoRoot 'dist\imageedit-ctxmenu.cer') $distDir -Force
+Copy-Item (Join-Path $PSScriptRoot 'register-sparse.ps1') $distDir -Force
+Copy-Item (Join-Path $repoRoot 'installer\sparse\Assets') (Join-Path $distDir 'Assets') -Recurse -Force
 
 Write-Host '==> verify' -ForegroundColor Cyan
 if (-not $SkipVerify) {

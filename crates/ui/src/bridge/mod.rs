@@ -1349,6 +1349,49 @@ pub mod qobject {
             skew_y: f64,
         );
 
+        // ---- 批量重命名 (Batch Rename) ----
+
+        #[qinvokable]
+        fn rename_get_initial_mode(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn rename_fetch_files(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn rename_poll_incoming(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn rename_add_paths(self: Pin<&mut Self>, json_paths: &QString) -> QString;
+
+        #[qinvokable]
+        fn rename_clear_files(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn rename_execute(self: Pin<&mut Self>, json_pairs: &QString) -> QString;
+
+        #[qinvokable]
+        fn rename_undo(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn rename_can_undo(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
+        fn rename_reveal_file(self: Pin<&mut Self>, path: &QString);
+
+        #[qinvokable]
+        fn rename_register_context_menu(self: Pin<&mut Self>, enable: bool) -> bool;
+
+        #[qinvokable]
+        fn rename_is_context_menu_registered(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
+        fn rename_templates_load(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn rename_templates_save(self: Pin<&mut Self>, json: &QString) -> bool;
+
+        #[qinvokable]
+        fn open_batch_rename_tool(self: Pin<&mut Self>);
     }
 }
 

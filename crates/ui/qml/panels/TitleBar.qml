@@ -60,6 +60,8 @@ Rectangle {
                       run: function () { openDialog.open() } },
                     { l: "新窗口 (Ctrl+N)", ok: true,
                       run: function () { host.requestNewWindow() } },
+                    { l: "批量重命名…", ok: true,
+                      run: function () { bridge.open_batch_rename_tool() } },
                     { l: "", sep: true },
                     { l: "关闭窗口 (Ctrl+W)", ok: true,
                       run: function () { host.requestQuit() } }
@@ -88,6 +90,8 @@ Rectangle {
                   run: function () { openDialog.open() } },
                 { l: "新窗口 (Ctrl+N)", ok: true,
                   run: function () { host.requestNewWindow() } },
+                { l: "批量重命名…", ok: true,
+                  run: function () { bridge.open_batch_rename_tool() } },
                 { l: "", sep: true },
                 { l: "保存 (Ctrl+S)", ok: bridge.image_width > 0 && !bridge.saving,
                   run: function () { host.saveOrSaveAs() } },

@@ -19,6 +19,8 @@ use std::path::PathBuf;
 
 use decode::{decode_psd_bytes, DecodeOptions, Decoded};
 
+pub mod ctxmenu;
+
 use windows::core::{implement, Error, GUID, HRESULT, IUnknown, Interface, PCWSTR, Result, BOOL};
 use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, S_OK};
 use windows::Win32::Graphics::Gdi::{
@@ -59,7 +61,7 @@ const MAX_DECODE_EDGE: u32 = 1024;
 // Debug logging (temporary diagnostics; appends to %TEMP%\imageedit_thumb.log)
 // ---------------------------------------------------------------------------
 
-fn log_line(msg: &str) {
+pub(crate) fn log_line(msg: &str) {
     use std::io::Write;
     let Ok(temp) = std::env::var("TEMP") else { return };
     let Ok(mut f) = std::fs::OpenOptions::new()
@@ -240,13 +242,18 @@ extern "system" fn DllGetClassObject(
         if rclsid.is_null() || riid.is_null() || ppv.is_null() {
             return HRESULT(0x8000_4003u32 as i32); // E_INVALIDARG
         }
-        if (*rclsid) != CLSID_THUMB_PROVIDER {
+        if (*rclsid) == CLSID_THUMB_PROVIDER {
+            log_line("DllGetClassObject: our CLSID");
+            let factory: IClassFactory = Factory.into();
+            factory.query(riid, ppv)
+        } else if (*rclsid) == ctxmenu::CLSID_CTXMENU {
+            log_line("DllGetClassObject: ctxmenu CLSID");
+            let factory: IClassFactory = ctxmenu::CtxFactory.into();
+            factory.query(riid, ppv)
+        } else {
             log_line("DllGetClassObject: unknown CLSID requested");
-            return CLASS_E_CLASSNOTAVAILABLE;
+            CLASS_E_CLASSNOTAVAILABLE
         }
-        log_line("DllGetClassObject: our CLSID");
-        let factory: IClassFactory = Factory.into();
-        factory.query(riid, ppv)
     }
 }
 
@@ -339,7 +346,7 @@ fn unregister() -> HRESULT {
     S_OK
 }
 
-fn current_dll_path() -> Option<String> {
+pub(crate) fn current_dll_path() -> Option<String> {
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::System::LibraryLoader::{
         GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
