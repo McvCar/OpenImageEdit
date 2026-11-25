@@ -633,11 +633,12 @@ Item {
         fillMode: Image.Stretch
         cache: false
         asynchronous: true
-        // ★放大时 nearest：GPU 纹理按画布分辨率烘，QML Stretch 到放大显示区，
-        //   smooth 会把硬切透明边插值成半透明、透出棋盘格白格 —— 就是「切出的
-        //   块贴透明洞时四边白线」。缩小时仍用 smooth 防锯齿。只影响拖动期。
-        smooth: implicitWidth >= width * dpr - 0.5
-                && implicitHeight >= height * dpr - 0.5
+        // ★纹理已按显示物理像素烘（见 gpu_texture_target），implicitWidth
+        //   恒等于 width*dpr → 1:1 贴图，采样不发生：白线（透明边插值）和
+        //   粗糙（nearest 像素化）同时根治。smooth 只在万一尺寸差 1px 时
+        //   兜底防锯齿，正常路径下不参与。
+        smooth: Math.abs(implicitWidth - width * dpr) > 0.5
+                || Math.abs(implicitHeight - height * dpr) > 0.5
         // 记下「解好的是哪个 URL」：`texReady` 靠它区分「新纹理还没解」和
         // 「旧纹理的 Ready 状态还没被重置」（见 texReady 的注释）。
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyStatic = source.toString()
@@ -672,11 +673,9 @@ Item {
         fillMode: oneToOne ? Image.Pad : Image.Stretch
         cache: false
         asynchronous: true
-        // ★放大时 nearest，理由同 gpuStatic：半透明合成边在 smooth 放大下
-        //   会透出棋盘格白格形成白线。1:1（Pad）与缩小时保持 smooth 无副作用。
+        // ★同 gpuStatic：纹理按物理像素烘 → 1:1 贴图，白线与粗糙都消失。
+        //   smooth 只在尺寸不相等（差 1px 兜底）时开启。
         smooth: !oneToOne
-                && implicitWidth >= width * dpr - 0.5
-                && implicitHeight >= height * dpr - 0.5
         // 纯平移走 x/y；矩阵通道留给 P1-A 的缩放 / 旋转统一采样器。
         transformOrigin: Item.TopLeft
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyActive = source.toString()
@@ -692,10 +691,10 @@ Item {
         fillMode: Image.Stretch
         cache: false
         asynchronous: true
-        // ★白线主来源：切出的块在 above 纹理里是硬切透明边，smooth 放大把它
-        //   插值成半透明并透出棋盘格白格。放大时 nearest，硬边保持硬边。
-        smooth: implicitWidth >= width * dpr - 0.5
-                && implicitHeight >= height * dpr - 0.5
+        // ★同 gpuStatic：纹理按物理像素烘 → 1:1 贴图，白线（切出块贴透明洞
+        //   的硬切边被 smooth 插值透棋盘格）根治。smooth 仅差 1px 时兜底。
+        smooth: Math.abs(implicitWidth - width * dpr) > 0.5
+                || Math.abs(implicitHeight - height * dpr) > 0.5
         onStatusChanged: if (status === Image.Ready) gpuLayer.rdyAbove = source.toString()
     }
 }

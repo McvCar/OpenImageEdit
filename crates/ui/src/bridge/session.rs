@@ -1837,7 +1837,10 @@ impl Session {
         let canvas = self.doc.canvas;
         // ★用 QML 传来的实际显示比例（见 [`display_from_scale`]），别用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
-        let target = preview_target(display, canvas, dpr);
+        // ★拖动纹理按显示物理像素烘（不 cap 到画布分辨率）：QML 端 1:1 贴图，
+        //   smooth 采样不参与 —— 白线（透明边插值）与粗糙（nearest）同时根治。
+        //   落定帧仍用 preview_target（canvas cap），保留缩放帧复用优化。
+        let target = gpu_texture_target(display, dpr);
         if target.pixels() == 0 {
             return false;
         }
@@ -2075,7 +2078,8 @@ impl Session {
         let canvas = self.doc.canvas;
         // ★同 `gpu_begin`：显示尺寸取 QML 的实际比例，不用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
-        let target = preview_target(display, canvas, dpr);
+        // ★同 `gpu_begin`：拖动纹理按显示物理像素烘，QML 1:1 贴图。
+        let target = gpu_texture_target(display, dpr);
         if target.pixels() == 0 {
             return false;
         }
@@ -2187,7 +2191,13 @@ impl Session {
         // 位置也要落到整物理像素上（理由同 `gpu_physical`）：分数位置会让
         // 四边形边界那半列被裁掉，看起来就是图层「小了一点点」。
         let dpr = if self.gpu_dpr > 0.0 { self.gpu_dpr } else { 1.0 };
-        let phys = disp_scale * dpr;
+        // ★disp_scale 是「逻辑像素/图像像素」，dx 是图像像素 → 乘积即逻辑
+        //   位移，正合 QML `gpuActive.x/y`（逻辑坐标）与 snap_phys 的输入
+        //   （逻辑坐标 → 吸附整物理像素 → 仍返回逻辑坐标）。
+        //   以前这里写 `phys = disp_scale * dpr`，把逻辑位移提前乘成物理位移
+        //   再喂给 snap_phys（内部又乘 dpr），等于多乘一次 dpr：dpr=1 看不出，
+        //   125%/150% 屏上拖动帧位移被放大、松手落定帧按精确位移 → 跳变。
+        //   eedb947 引入，历史版本正是 `dx as f64 * disp_scale`。
         // ★整幅烘焙的纹理（蒙版 / 剪贴 / 批量整组）以起手位置为基准，实时
         //   矩形按**位移增量**平移 —— 以前这里直接 return，带蒙版的图层
         //   拖动期间纹丝不动，松手才跳到新位置（看起来「拖不动」）。
@@ -2209,13 +2219,13 @@ impl Session {
                     })
                     .unwrap_or((0, 0))
             };
-            self.gpu_rect.0 = snap_phys(dx as f64 * phys, dpr);
-            self.gpu_rect.1 = snap_phys(dy as f64 * phys, dpr);
+            self.gpu_rect.0 = snap_phys(dx as f64 * disp_scale, dpr);
+            self.gpu_rect.1 = snap_phys(dy as f64 * disp_scale, dpr);
             return;
         }
         if let Some(layer) = self.doc.layers.get(self.gpu_index) {
-            self.gpu_rect.0 = snap_phys(layer.offset().0 as f64 * phys, dpr);
-            self.gpu_rect.1 = snap_phys(layer.offset().1 as f64 * phys, dpr);
+            self.gpu_rect.0 = snap_phys(layer.offset().0 as f64 * disp_scale, dpr);
+            self.gpu_rect.1 = snap_phys(layer.offset().1 as f64 * disp_scale, dpr);
             self.gpu_rect.4 = layer.opacity as f64;
         }
     }

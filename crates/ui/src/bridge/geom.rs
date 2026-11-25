@@ -82,6 +82,32 @@ pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -
     Size::new(w, h)
 }
 
+/// GPU 拖动三明治纹理的目标尺寸：按**显示物理像素**烘，不受画布原生
+/// 分辨率钳制。
+///
+/// 与 [`preview_target`] 的区别是故意的：落定帧需要「放大时 target 固定在
+/// 画布分辨率」来让滚轮缩放复用同一帧（避免卡顿），但拖动期纹理按画布
+/// 分辨率烘完后要被 QML `Stretch` 到放大显示区 —— 这是一次真实的上采样：
+/// `smooth` 把硬切透明边插值成半透明、透出棋盘格白格（白线），`nearest`
+/// 则保留硬边但整幅像素化（粗糙）。两者不可兼得。
+///
+/// 这里改为直接烘到 `display × dpr`（QML Image 的 `width × dpr`），QML 端
+/// `implicitWidth == width × dpr` 即 1:1 贴图，采样根本不发生 —— 白线与
+/// 粗糙同时消失。放大不创造新细节，但 CPU 合成器按面积权重重采样（见
+/// `resize_to`），比 QML 的 GPU 双线性更干净。只在拖动起手烘一次，代价可控。
+pub(in crate::bridge) fn gpu_texture_target(display: Size, dpr: f64) -> Size {
+    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let mut w = ((display.width as f64 * dpr).round() as u64).max(1) as u32;
+    let mut h = ((display.height as f64 * dpr).round() as u64).max(1) as u32;
+    let longest = w.max(h);
+    if longest > MAX_PREVIEW_EDGE {
+        let scale = MAX_PREVIEW_EDGE as f64 / longest as f64;
+        w = ((w as f64 * scale).round() as u32).max(1);
+        h = ((h as f64 * scale).round() as u32).max(1);
+    }
+    Size::new(w, h)
+}
+
 /// 把预览目标按长边钳到一个上限（拖动中的实时预览用），保持宽高比。
 pub(in crate::bridge) fn capped(target: Size, cap: u32) -> Size {
     let longest = target.width.max(target.height);
@@ -159,6 +185,40 @@ mod preview_target_tests {
         let canvas = Size::new(1926, 1109);
         let display = Size::new(2000, 1158); // zoom 104%
         assert_eq!(preview_target(display, canvas, 2.0), canvas);
+    }
+}
+
+#[cfg(test)]
+mod gpu_texture_target_tests {
+    use crate::bridge::*;
+
+    #[test]
+    fn upscale_uses_physical_display_not_canvas() {
+        // 放大档：纹理必须按显示物理像素烘，而不是钉在画布分辨率 ——
+        // 否则 QML Stretch 上采样会二选一：白线（smooth）或粗糙（nearest）。
+        let display = Size::new(600, 480); // 300×240 画布 @200%
+        assert_eq!(gpu_texture_target(display, 1.0), Size::new(600, 480));
+    }
+
+    #[test]
+    fn downscale_matches_preview_target() {
+        // 缩小时 display < canvas，两者一致，无额外上采样。
+        let display = Size::new(150, 120);
+        assert_eq!(gpu_texture_target(display, 1.0), display);
+    }
+
+    #[test]
+    fn high_dpi_multiplies_display() {
+        let display = Size::new(880, 507);
+        assert_eq!(gpu_texture_target(display, 1.5), Size::new(1320, 761));
+    }
+
+    #[test]
+    fn giant_display_respects_max_edge() {
+        let display = Size::new(20000, 10000);
+        let t = gpu_texture_target(display, 1.0);
+        assert_eq!(t.width, 8192);
+        assert_eq!(t.height, 4096);
     }
 }
 
