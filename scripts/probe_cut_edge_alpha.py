@@ -29,10 +29,10 @@ PY = sys.executable
 TMP = os.path.join(os.environ.get("TEMP", "."), "probe_cut_edge_alpha")
 PSD = os.path.join(TMP, "cut.psd")
 
-W, H = 300, 240
+W, H = 1926, 1109
 RED = (110, 35, 34)       # 用户截图里的深红内容
 # 选区：画布中部一条横带
-SEL = dict(x0=60, y0=90, x1=240, y1=150)
+SEL = dict(x0=400, y0=300, x1=1200, y1=800)
 
 
 def make_psd():

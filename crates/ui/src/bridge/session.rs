@@ -42,6 +42,8 @@ pub(in crate::bridge) struct Session {
     /// zoom ticks above 100% clamp to the same preview target, so the whole
     /// composite + BMP encode + disk write collapses into a URL reuse.
     pub(in crate::bridge) last_render: Option<CachedRender>,
+    /// GPU 三明治纹理缓存（见 [`GpuBakeCache`]）：同一层反复起手零重烘。
+    pub(in crate::bridge) gpu_bake_cache: Option<GpuBakeCache>,
     /// Open "调整颜色" panel: the scope captured when it opened plus the live
     /// parameters. Document pixels are NOT touched until `adjust_commit`.
     pub(in crate::bridge) adjust: Option<AdjustLive>,
@@ -983,6 +985,20 @@ pub(in crate::bridge) struct CachedRender {
     pub(in crate::bridge) special: bool,
 }
 
+/// GPU 三明治纹理的烘焙缓存。三张纹理只依赖 (edit_epoch, 活动层 index,
+/// target 尺寸)：拖动期间文档不变，同一层反复起手时内容逐像素一致，无需
+/// 每次重烘。★这是 150%+ 下起手延迟的主因修复 —— 物理像素烘一次 static
+/// 底层就要 ~280ms（1926×1109 → 2889×1664 的上采样），缓存命中后降到 0。
+/// 任何编辑（edit_epoch 变）、换层、改缩放（target 变）都会 miss → 重烘。
+pub(in crate::bridge) struct GpuBakeCache {
+    pub(in crate::bridge) epoch: u64,
+    pub(in crate::bridge) index: usize,
+    pub(in crate::bridge) target: Size,
+    pub(in crate::bridge) static_url: String,
+    pub(in crate::bridge) active_url: String,
+    pub(in crate::bridge) above_url: String,
+}
+
 /// 「原生预览校准」：分层编辑态下，文档尚未被改动时直接显示 PSD 自带的那张
 /// 合并图（Photoshop 保存时的成品，逐像素一致），而不是按 617 层重建的结果。
 ///
@@ -1124,6 +1140,7 @@ impl Session {
                 composer: render::PreviewComposer::new(),
                 last_display: Size::new(0, 0),
                 last_render: None,
+                gpu_bake_cache: None,
                 adjust: None,
                 downsampled_from: decoded.downsampled_from,
                 psd_layered: layered,
@@ -1844,6 +1861,28 @@ impl Session {
         if target.pixels() == 0 {
             return false;
         }
+        // ★缓存命中：同一层、同一 epoch、同一 target 的三张纹理内容逐像素
+        // 一致，直接复用 URL，跳过 ~400ms 的 composite + resize + 编码 + 写盘。
+        // 只更新随手势变化的 rect / start_offset / opacity / dpr。
+        let hit = self.gpu_bake_cache.as_ref().is_some_and(|c| {
+            c.epoch == self.doc.edit_epoch && c.index == index && c.target == target
+        });
+        if hit {
+            let c = self.gpu_bake_cache.as_ref().expect("checked");
+            self.gpu_static_url = c.static_url.clone();
+            self.gpu_active_url = c.active_url.clone();
+            self.gpu_above_url = c.above_url.clone();
+            self.gpu_index = index;
+            self.gpu_full = true;
+            self.gpu_batch = false;
+            self.gpu_start_offset = layer.offset();
+            self.gpu_rect = (0.0, 0.0, display.width as f64, display.height as f64, 1.0);
+            self.gpu_dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+            self.gpu_live = true;
+            println!("{{\"phase\":\"ui\",\"event\":\"gpu-begin-cache-hit\",\"index\":{index},\
+                     \"target\":\"{}x{}\"}}", target.width, target.height);
+            return true;
+        }
         let opacity = layer.opacity;
         // ★活动层纹理一律在**画布网格**上烘成 target 分辨率，拖动期只做 1:1
         //   整像素平移 —— 拖动帧与落定帧逐像素一致。
@@ -1975,6 +2014,15 @@ impl Session {
         self.gpu_static_url = file_url(&ps);
         self.gpu_active_url = file_url(&pa);
         self.gpu_above_url = file_url(&po);
+        // 填缓存：同一层反复起手直接复用（见上方命中分支）。
+        self.gpu_bake_cache = Some(GpuBakeCache {
+            epoch: self.doc.edit_epoch,
+            index,
+            target,
+            static_url: self.gpu_static_url.clone(),
+            active_url: self.gpu_active_url.clone(),
+            above_url: self.gpu_above_url.clone(),
+        });
         self.gpu_index = index;
         self.gpu_full = true;
         self.gpu_batch = false;
