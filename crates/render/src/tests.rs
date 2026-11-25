@@ -574,3 +574,27 @@ fn adjust_preview_leaves_markup_annotations_untouched() {
     // The grey base is desaturated but unchanged (already neutral grey).
     assert_eq!(out.get_pixel(30, 25).0, [100, 100, 100, 255]);
 }
+
+#[test]
+fn straighten_does_not_amplify_low_alpha_edge_to_white() {
+    // 羽化边缘：src=(110,180,235) 预乘到 a=1 后约 (0,1,1)。旧 unpremultiply
+    // 除以 a=1 会放大成 (0,255,255) —— QML smooth 缩放时污染邻居成白线。
+    // 修复后 a<16 用下限除数 16，边像素 RGB 不超过 c*255/16，绝不变亮。
+    let mut img = RgbaImage::new(2, 1);
+    img.put_pixel(0, 0, image::Rgba([0, 1, 1, 1]));    // 极低 alpha 预乘边
+    // straight (180,255,235)@128 的预乘值 = (90,128,118)
+    img.put_pixel(1, 0, image::Rgba([90, 128, 118, 128])); // 正常 50% 半透明
+    let out = straighten_texture(&img);
+    let edge = out.get_pixel(0, 0).0;
+    // 边像素每通道 ≤ 1*255/16 ≈ 15，远小于 255；alpha 不变
+    assert!(edge[0] <= 16 && edge[1] <= 16 && edge[2] <= 16,
+            "低 alpha 边被放大: {:?}", edge);
+    assert_eq!(edge[3], 1);
+    // 正常 50% 半透明仍精确还原（不受下限影响）
+    let mid = out.get_pixel(1, 0).0;
+    assert!((mid[0] as i32 - 180).abs() <= 2
+            && (mid[1] as i32 - 255).abs() <= 2
+            && (mid[2] as i32 - 235).abs() <= 2,
+            "50% 半透明还原偏差过大: {:?}", mid);
+    assert_eq!(mid[3], 128);
+}

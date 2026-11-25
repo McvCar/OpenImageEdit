@@ -222,6 +222,15 @@ pub fn straighten_texture(image: &RgbaImage) -> RgbaImage {
 }
 
 /// Premultiplied alpha -> straight alpha.
+///
+/// ★极低 alpha 的除法规避：预乘 RGB 是 u8，src=(110,180,235) 在 a=1 时
+///   预乘成 (0,1,1)，除以 a=1 会放大成 (0,255,255) —— 羽化边缘的
+///   「白线」。这些像素的 alpha 本来就接近透明（a≤3 时贡献 <1.2%），
+///   直通 RGB 取什么都几乎看不见，但 QML `smooth` 缩放采样会把这条高亮
+///   边混进邻居（straight 空间插值），于是屏幕上出现明显亮边。
+///   对 a < 16 改用下限除数：RGB 不超过 `c*255/16`，边缘略偏暗但绝不
+///   比真实源色亮，不会有白线；a≥16 保持原样（半透明描边、文字的
+///   正常还原不受影响）。a=0 见下方直接归零。
 fn unpremultiply(image: &RgbaImage) -> RgbaImage {
     let mut out = image.clone();
     for px in out.pixels_mut() {
@@ -232,7 +241,8 @@ fn unpremultiply(image: &RgbaImage) -> RgbaImage {
             }
             continue;
         }
-        let f = |c: u8| ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+        let d = a.max(16) as u32;
+        let f = |c: u8| ((c as u32 * 255 + d / 2) / d).min(255) as u8;
         *px = image::Rgba([f(r), f(g), f(b), a]);
     }
     out
