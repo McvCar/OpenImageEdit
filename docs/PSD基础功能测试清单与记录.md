@@ -183,6 +183,8 @@ $PY scripts/probe_psd_groups.py            # 分组读写
 - `psd_patch::tests`（2 条）：记录定位自检 + 分组分隔记录识别。
 - `psd_qa.py --only B` 里的 17 项就是它的验收；`D7` 验「移动一层不动别人」。
 - `psd-save-mode` 事件（`patch` / `full`）与状态栏文案，方便排查到底走了哪条路。
+- 排查时设 `IMAGEEDIT_PSD_PATCH_TRACE=1`：会打印 `patch-map`（文档层 ↔ 记录号）、
+  `patch-name-mismatch`（认错记录）、`patch-rebuild`（哪一层被重编码、差在哪个字段）。
 
 ### 4.2 修复前后同一份稿（0302-界面UI-1.psd）
 
