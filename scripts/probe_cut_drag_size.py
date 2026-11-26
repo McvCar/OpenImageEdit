@@ -197,6 +197,11 @@ def run(zoom, axis, keep):
             im = grab(hwnd)
             if im:
                 m = measure(im)
+                # 拖动中（未松手）保存中途帧 + 尺寸异常帧，用于目视确认「腰斩」是真是假
+                if keep and i == 15:
+                    im.save(os.path.join(tmp, "during_mid.png"))
+                if keep and m and (m["w"] < ref["w"] * 0.85 or m["h"] < ref["h"] * 0.85):
+                    im.save(os.path.join(tmp, "during_shrink_i%02d.png" % i))
                 if m: during.append(m)
         post(hwnd, WM_LBUTTONUP, cx+dx, cy+dy, 0)
         time.sleep(0.5)

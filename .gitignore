@@ -43,3 +43,14 @@ probe_blend_modes.png
 probe_blend_modes.log
 test_workspace.log
 build_test.log
+
+# 根目录下的构建 / 探针临时产物（用例数据一律放 tmp/，已被上面忽略）
+/build_*.log
+/test_*.log
+/package_*.log
+/probe_*.png
+/probe_*.json
+/probe_*.psd
+/banner-*.png
+/demo_batch.psd
+/target-rel/

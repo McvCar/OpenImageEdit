@@ -294,6 +294,8 @@ def run_case(pct: int, axis: str, keep: bool):
             time.sleep(0.035)
             img = grab(hwnd)
             if img is not None:
+                if keep and i == 12:
+                    img.save(os.path.join(os.path.dirname(log_path), "during.png"))
                 mm = measure(img)
                 if mm:
                     during.append(mm)
@@ -306,9 +308,11 @@ def run_case(pct: int, axis: str, keep: bool):
                 during.append(mm)
         post(hwnd, WM_LBUTTONUP, cx + dx, cy + dy, 0)
         time.sleep(0.45)
-        for _ in range(8):
+        for j in range(8):
             img = grab(hwnd)
             if img is not None:
+                if keep and j == 3:
+                    img.save(os.path.join(os.path.dirname(log_path), "after.png"))
                 mm = measure(img)
                 if mm:
                     after.append(mm)

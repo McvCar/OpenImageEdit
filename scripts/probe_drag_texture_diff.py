@@ -113,7 +113,11 @@ def run(zoom, mode, subdir):
     env["TEMP"] = env["TMP"] = d
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     log = open(os.path.join(d, "run.log"), "w", encoding="utf-8")
-    op = "gpu-hold:0,0" if mode == "hold" else "gpu-gesture:0,0"
+    disp = zoom / 100.0
+    if mode == "hold":
+        op = "gpu-hold:0,0,%.6f" % disp   # 真实显示比例，与 QML toDispScale 一致
+    else:
+        op = "gpu-gesture:0,0"   # 注意此 op 硬编码 scale=1.0
     proc = subprocess.Popen(
         [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script=zoom:%d;select-layer:1;%s" % (zoom, op)],
