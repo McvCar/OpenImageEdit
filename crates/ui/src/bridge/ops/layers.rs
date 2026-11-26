@@ -362,11 +362,14 @@ impl qobject::Bridge {
         self.apply_layer_edit(viewport, result);
     }
 
-    pub fn set_selected_opacity(self: Pin<&mut Self>, opacity: f32, commit: bool) {
+    pub fn set_selected_opacity(mut self: Pin<&mut Self>, opacity: f32, commit: bool) {
         let viewport = *self.viewport.borrow();
-        let Some(ix) = self.selected_guard(*self.selected_layer()) else {
+        // 多选时滑杆作用于**所有选中层**（一条历史）；只有一个选中层时
+        // 与旧行为完全一致。
+        let targets = self.as_mut().selection_indices();
+        if targets.is_empty() {
             return;
-        };
+        }
         let op = opacity.clamp(0.0, 1.0);
         let result: Result<bool, String> = {
             let mut guard = self.session.borrow_mut();
@@ -378,11 +381,13 @@ impl qobject::Bridge {
                         // history op records the true pre-drag opacity.
                         let start = self.opacity_live.borrow_mut().take();
                         if let Some(start) = start {
-                            if let Some(layer) = session.doc.layers.get_mut(ix) {
-                                layer.opacity = start;
+                            for (ix, from) in start {
+                                if let Some(layer) = session.doc.layers.get_mut(ix) {
+                                    layer.opacity = from;
+                                }
                             }
                         }
-                        match session.doc.set_layer_opacity(ix, op) {
+                        match session.doc.set_layers_opacity(&targets, op) {
                             Ok(()) => {
                                 session.dirty = true;
                                 Ok(true)
@@ -391,11 +396,18 @@ impl qobject::Bridge {
                         }
                     } else {
                         if self.opacity_live.borrow().is_none() {
-                            let cur = session.doc.layers.get(ix).map(|l| l.opacity);
-                            *self.opacity_live.borrow_mut() = cur;
+                            let starts: Vec<(usize, f32)> = targets
+                                .iter()
+                                .filter_map(|&ix| {
+                                    session.doc.layers.get(ix).map(|l| (ix, l.opacity))
+                                })
+                                .collect();
+                            *self.opacity_live.borrow_mut() = Some(starts);
                         }
-                        if let Some(layer) = session.doc.layers.get_mut(ix) {
-                            layer.opacity = op;
+                        for &ix in &targets {
+                            if let Some(layer) = session.doc.layers.get_mut(ix) {
+                                layer.opacity = op;
+                            }
                         }
                         Ok(true)
                     }

@@ -1732,6 +1732,43 @@ impl qobject::Bridge {
                     let mode: i32 = it.next().and_then(|p| p.trim().parse().ok()).unwrap_or(0);
                     self.as_mut().select_layer_ex(ix, mode);
                 }
+                // `select-all-layers` —— 全选普通图层（不含背景）。
+                "select-all-layers" => self.as_mut().select_all_layers(),
+                // `lock:i,0|1` —— 直接设定某层锁定（验证批量删除的跳过提示）。
+                other if other.starts_with("lock:") => {
+                    let body = other.trim_start_matches("lock:");
+                    let mut it = body.split(',');
+                    let ix: i32 = it.next().and_then(|p| p.trim().parse().ok()).unwrap_or(-1);
+                    let on = it.next().map(|p| p.trim() != "0").unwrap_or(true);
+                    if ix >= 0 {
+                        self.as_mut().set_layer_locked(ix, on);
+                    }
+                }
+                // `delete-group:<gid>` —— 删除分组（含子组与成员，一条历史）。
+                other if other.starts_with("delete-group:") => {
+                    if let Ok(gid) = other
+                        .trim_start_matches("delete-group:")
+                        .trim()
+                        .parse::<i32>()
+                    {
+                        self.as_mut().delete_group(gid);
+                    }
+                }
+                // `layers-move:<delta>` —— 选中层整体上移(+1)/下移(-1)。
+                other if other.starts_with("layers-move:") => {
+                    if let Ok(d) = other
+                        .trim_start_matches("layers-move:")
+                        .trim()
+                        .parse::<i32>()
+                    {
+                        self.as_mut().move_selected_layers(d);
+                    }
+                }
+                // `layers-edge:1|0` —— 选中层整体置顶 / 置底。
+                other if other.starts_with("layers-edge:") => {
+                    let to_top = other.trim_start_matches("layers-edge:").trim() != "0";
+                    self.as_mut().move_selected_layers_to_edge(to_top);
+                }
                 // `align:left|hcenter|right|top|vcenter|bottom`
                 other if other.starts_with("align:") => {
                     let edge = other.trim_start_matches("align:").trim().to_string();

@@ -207,26 +207,179 @@ impl Document {
     /// 复制图层：副本插到原件**上面**并偏移 8px（与 PS 一致，避免完全重叠
     /// 让人以为没生效）。
     pub fn duplicate_layer(&mut self, index: usize) -> Result<usize, EditError> {
-        let src = self
-            .layers
-            .get(index)
-            .ok_or(EditError::LayerIndex(index))?
-            .duplicated();
-        let mut dup = src;
-        let (ox, oy) = dup.offset();
-        dup.set_offset((ox + DUPLICATE_SHIFT, oy + DUPLICATE_SHIFT));
-        if let Some(t) = dup.xform_mut() {
-            t.center = (
-                t.center.0 + DUPLICATE_SHIFT as f64,
-                t.center.1 + DUPLICATE_SHIFT as f64,
-            );
+        let made = self.duplicate_layers(&[index])?;
+        made.into_iter()
+            .next()
+            .ok_or(EditError::LayerIndex(index))
+    }
+
+    /// 批量复制：一条历史（面板多选 Ctrl+J / 右键复制）。
+    ///
+    /// 逆序插入，和逐个调用 `duplicate_layer` 的落点完全一致；返回值是
+    /// 各副本在**操作完成后**的最终下标（升序）。
+    pub fn duplicate_layers(&mut self, indices: &[usize]) -> Result<Vec<usize>, EditError> {
+        let mut picked: Vec<usize> = indices.to_vec();
+        picked.sort_unstable();
+        picked.dedup();
+        picked.retain(|&i| i < self.layers.len());
+        if picked.is_empty() {
+            return Ok(Vec::new());
         }
-        let at = index + 1;
-        self.execute(EditOp::AddLayer {
-            layer: dup,
-            index: at,
-        })?;
-        Ok(at)
+        let copies: Vec<Layer> = picked
+            .iter()
+            .map(|&i| {
+                let mut dup = self.layers[i].duplicated();
+                let (ox, oy) = dup.offset();
+                dup.set_offset((ox + DUPLICATE_SHIFT, oy + DUPLICATE_SHIFT));
+                if let Some(t) = dup.xform_mut() {
+                    t.center = (
+                        t.center.0 + DUPLICATE_SHIFT as f64,
+                        t.center.1 + DUPLICATE_SHIFT as f64,
+                    );
+                }
+                dup
+            })
+            .collect();
+        // 逆序插入：先处理 z 更高的源层，低处的插入不会让它漂移。
+        let ops: Vec<EditOp> = picked
+            .iter()
+            .zip(copies)
+            .rev()
+            .map(|(&i, layer)| EditOp::AddLayer {
+                layer,
+                index: i + 1,
+            })
+            .collect();
+        // 最终下标 = i + 1 + 比它低的源层数（升序序列里就是它的序号）。
+        let finals: Vec<usize> = picked
+            .iter()
+            .enumerate()
+            .map(|(k, &i)| i + 1 + k)
+            .collect();
+        self.execute(EditOp::Batch(ops))?;
+        Ok(finals)
+    }
+
+    /// 批量设置不透明度：一条历史（多选拖滑杆）。
+    pub fn set_layers_opacity(
+        &mut self,
+        indices: &[usize],
+        opacity: f32,
+    ) -> Result<(), EditError> {
+        let to = opacity.clamp(0.0, 1.0);
+        let mut ops = Vec::new();
+        for &i in indices {
+            let Some(layer) = self.layers.get(i) else {
+                continue;
+            };
+            if (layer.opacity - to).abs() <= f32::EPSILON {
+                continue;
+            }
+            ops.push(EditOp::SetOpacity {
+                index: i,
+                from: layer.opacity,
+                to,
+            });
+        }
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.execute(EditOp::Batch(ops))
+    }
+
+    /// 按完整顺序重排（`order[k]` = 新第 k 位应为的旧下标），一条历史。
+    ///
+    /// 面板的上移/下移/置顶/置底都先算出目标顺序再走这里；`ReorderLayers`
+    /// 用整表置换记录历史，比一串 `MoveLayer` 更可靠（块移动不会被挤散）。
+    pub fn set_layer_order(&mut self, order: &[usize]) -> Result<(), EditError> {
+        let n = self.layers.len();
+        if order.len() != n {
+            return Err(EditError::LayerIndex(n));
+        }
+        let mut seen = vec![false; n];
+        for &i in order {
+            if i >= n || seen[i] {
+                return Err(EditError::LayerIndex(n));
+            }
+            seen[i] = true;
+        }
+        let from: Vec<usize> = (0..n).collect();
+        if from == order {
+            return Ok(());
+        }
+        // revert 需要逆映射：from_order[旧下标] = 新位置（见 group_ops 同款注释）。
+        let mut inv = vec![0usize; n];
+        for (pos, &old_idx) in order.iter().enumerate() {
+            inv[old_idx] = pos;
+        }
+        self.execute(EditOp::ReorderLayers {
+            from_order: inv,
+            to_order: order.to_vec(),
+        })
+    }
+
+    /// 选中图层整体上移（`delta > 0`）/ 下移（`delta < 0`）若干格。
+    ///
+    /// 块内相对顺序不变；背景恒在 0 号位、不会被挤动；已到边界时原地不动。
+    /// 一条历史。
+    pub fn shift_layers(&mut self, indices: &[usize], delta: i32) -> Result<(), EditError> {
+        let n = self.layers.len();
+        if n < 2 || delta == 0 {
+            return Ok(());
+        }
+        let moving: Vec<bool> = (0..n)
+            .map(|i| i > 0 && indices.contains(&i))
+            .collect();
+        let mut order: Vec<usize> = (0..n).collect();
+        let steps = (delta.unsigned_abs() as usize).min(n);
+        for _ in 0..steps {
+            if delta > 0 {
+                // 上移 = z 增大：从上往下扫，选中层与上方（p + 1）的非选中层交换。
+                for p in (1..n - 1).rev() {
+                    if moving[order[p]] && !moving[order[p + 1]] {
+                        order.swap(p, p + 1);
+                    }
+                }
+            } else {
+                // 下移 = z 减小：从下往上扫；位置 0 的背景不参与交换。
+                for p in 1..n {
+                    if moving[order[p]] && !moving[order[p - 1]] && order[p - 1] != 0 {
+                        order.swap(p, p - 1);
+                    }
+                }
+            }
+        }
+        self.set_layer_order(&order)
+    }
+
+    /// 选中图层整体置顶 / 置底（背景恒在最底）。一条历史。
+    pub fn move_layers_to_edge(
+        &mut self,
+        indices: &[usize],
+        to_top: bool,
+    ) -> Result<(), EditError> {
+        let n = self.layers.len();
+        if n < 2 {
+            return Ok(());
+        }
+        let moving: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|&i| i > 0 && i < n)
+            .collect();
+        if moving.is_empty() {
+            return Ok(());
+        }
+        let resting: Vec<usize> = (1..n).filter(|i| !moving.contains(i)).collect();
+        let mut order = vec![0usize];
+        if to_top {
+            order.extend(resting);
+            order.extend(moving);
+        } else {
+            order.extend(moving);
+            order.extend(resting);
+        }
+        self.set_layer_order(&order)
     }
 
     /// 向下合并：本层合成到下面一层，本层删除。
@@ -1016,5 +1169,108 @@ mod tests {
         doc.undo().unwrap();
         assert_eq!(doc.layers.len(), before.len());
         assert_eq!(doc.layers[1].name, before[1].name);
+    }
+
+    #[test]
+    fn duplicate_layers_is_one_history_and_returns_final_indices() {
+        let mut doc = Document::from_image(blank(16, 16));
+        doc.add_layer(dot(0, 0, 2, 2, [255, 0, 0, 255])).unwrap();
+        doc.add_layer(dot(2, 2, 2, 2, [0, 255, 0, 255])).unwrap();
+        doc.add_layer(dot(4, 4, 2, 2, [0, 0, 255, 255])).unwrap();
+        let made = doc.duplicate_layers(&[1, 2]).unwrap();
+        assert_eq!(made, vec![2, 4], "副本最终下标（升序）");
+        assert_eq!(doc.layers.len(), 6);
+        // 一条历史：一次撤销删掉两个副本。
+        doc.undo().unwrap();
+        assert_eq!(doc.layers.len(), 4);
+    }
+
+    #[test]
+    fn set_layers_opacity_is_one_history_step() {
+        let mut doc = Document::from_image(blank(16, 16));
+        doc.add_layer(dot(0, 0, 2, 2, [255, 0, 0, 255])).unwrap();
+        doc.add_layer(dot(2, 2, 2, 2, [0, 255, 0, 255])).unwrap();
+        doc.set_layers_opacity(&[1, 2], 0.4).unwrap();
+        assert!((doc.layers[1].opacity - 0.4).abs() < 1e-6);
+        assert!((doc.layers[2].opacity - 0.4).abs() < 1e-6);
+        doc.undo().unwrap();
+        assert!((doc.layers[1].opacity - 1.0).abs() < 1e-6);
+        assert!((doc.layers[2].opacity - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn set_layer_order_moves_a_block_in_one_history() {
+        let mut doc = Document::from_image(blank(16, 16));
+        doc.add_layer(dot(0, 0, 2, 2, [255, 0, 0, 255])).unwrap();
+        doc.add_layer(dot(2, 2, 2, 2, [0, 255, 0, 255])).unwrap();
+        doc.add_layer(dot(4, 4, 2, 2, [0, 0, 255, 255])).unwrap();
+        let ids: Vec<u32> = doc.layers.iter().map(|l| l.id).collect();
+        doc.set_layer_order(&[0, 2, 3, 1]).unwrap();
+        let after: Vec<u32> = doc.layers.iter().map(|l| l.id).collect();
+        assert_eq!(after, vec![ids[0], ids[2], ids[3], ids[1]]);
+        assert!(doc.layers[0].background, "背景恒在 0 号位");
+        doc.undo().unwrap();
+        let restored: Vec<u32> = doc.layers.iter().map(|l| l.id).collect();
+        assert_eq!(restored, ids);
+    }
+
+    fn ids_of(doc: &Document) -> Vec<u32> {
+        doc.layers.iter().map(|l| l.id).collect()
+    }
+
+    #[test]
+    fn shift_layers_moves_blocks_and_stops_at_edges() {
+        let mut doc = Document::from_image(blank(16, 16));
+        for k in 0..3 {
+            doc.add_layer(dot(k as i32 * 2, 0, 2, 2, [255, 0, 0, 255]))
+                .unwrap();
+        }
+        let base = ids_of(&doc);
+
+        // 单层上移一格。
+        doc.shift_layers(&[1], 1).unwrap();
+        assert_eq!(ids_of(&doc), vec![base[0], base[2], base[1], base[3]]);
+        doc.undo().unwrap();
+        assert_eq!(ids_of(&doc), base);
+
+        // 相邻两层作为块一起上移，相对顺序不变。
+        doc.shift_layers(&[1, 2], 1).unwrap();
+        assert_eq!(ids_of(&doc), vec![base[0], base[3], base[1], base[2]]);
+        doc.undo().unwrap();
+
+        // 已到顶（3 号）再上移：原地不动。
+        doc.shift_layers(&[3], 1).unwrap();
+        assert_eq!(ids_of(&doc), base);
+        // 已到底（1 号，紧挨背景）再下移：原地不动，背景恒定。
+        doc.shift_layers(&[1], -1).unwrap();
+        assert_eq!(ids_of(&doc), base);
+        assert!(doc.layers[0].background);
+
+        // 下移一格。
+        doc.shift_layers(&[3], -1).unwrap();
+        assert_eq!(ids_of(&doc), vec![base[0], base[1], base[3], base[2]]);
+        doc.undo().unwrap();
+        assert_eq!(ids_of(&doc), base);
+    }
+
+    #[test]
+    fn move_layers_to_edge_keeps_background_and_is_one_history() {
+        let mut doc = Document::from_image(blank(16, 16));
+        for k in 0..3 {
+            doc.add_layer(dot(k as i32 * 2, 0, 2, 2, [255, 0, 0, 255]))
+                .unwrap();
+        }
+        let base = ids_of(&doc);
+
+        doc.move_layers_to_edge(&[1], true).unwrap();
+        assert_eq!(ids_of(&doc), vec![base[0], base[2], base[3], base[1]]);
+        doc.undo().unwrap();
+        assert_eq!(ids_of(&doc), base);
+
+        doc.move_layers_to_edge(&[3], false).unwrap();
+        assert_eq!(ids_of(&doc), vec![base[0], base[3], base[1], base[2]]);
+        assert!(doc.layers[0].background);
+        doc.undo().unwrap();
+        assert_eq!(ids_of(&doc), base);
     }
 }

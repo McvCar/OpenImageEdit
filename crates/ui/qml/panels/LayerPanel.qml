@@ -1519,9 +1519,12 @@ Item {
                                               z: snapToZ, g: snapToGroup }))
                                     }
                                 }
-                            } else if (snapRow && !snapRow.isBase
+                            } else if (snapRow
                                        && (!layerRow.locked || layerRow.isGroup)) {
-                                // Ctrl = 切换 / 并入，Shift = 连选，普通点击 = 单选。
+                                // 锁定层/背景也可以点选（选中不等于可编辑：
+                                // 移动、删除仍被锁定拦截），否则用户没法查看
+                                // 或改它们的属性。Ctrl = 切换 / 并入，Shift = 连选，
+                                // 普通点击 = 单选。
                                 // 事件自带的 modifiers 在「先松鼠标再松 Ctrl」时
                                 // 偶尔拿不到 Ctrl（释放事件里键盘状态已经是新的），
                                 // 所以再问一次实时键状态（bit0 Shift / bit1 Ctrl）。
@@ -1845,7 +1848,7 @@ Item {
         visible: false
         z: 100
         width: 210
-        height: ctxCol.height + 10
+        height: ctxFlick.height + 10
         color: "#2a2f35"
         border.color: "#3f4650"
         border.width: 1
@@ -1856,12 +1859,25 @@ Item {
         // 右键点在组标题行上时 > 0；此时图层类命令全部不适用。
         property int targetGroupId: 0
 
-        Column {
-            id: ctxCol
+        // 菜单项较多（分组/合并/排序/全选…），面板矮时用滚动兜住，
+        // 否则底部项会被窗口裁掉、点不到。
+        Flickable {
+            id: ctxFlick
             anchors.top: parent.top
             anchors.topMargin: 5
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 0
+            width: 200
+            height: Math.min(ctxCol.height, Math.max(120, layerPanel.height - 24))
+            contentHeight: ctxCol.height
+            contentWidth: width
+            clip: true
+            interactive: ctxCol.height > height
+            boundsBehavior: Flickable.StopAtBounds
+
+            Column {
+                id: ctxCol
+                width: parent.width
+                spacing: 0
 
             MenuRow {
                 label: "新建图层"
@@ -1926,11 +1942,68 @@ Item {
                 }
             }
             MenuRow {
+                label: "删除分组（含子组与成员）"
+                active: layerContext.targetGroupId > 0
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.delete_group(layerContext.targetGroupId)
+                }
+            }
+            MenuRow {
                 label: "合并选中的图层"
                 active: layerPanel.multiCount >= 2
                 onActivated: {
                     layerContext.visible = false
                     bridge.merge_selected_layers()
+                }
+            }
+            MenuRow {
+                label: "合并向下"
+                active: layerContext.targetIndex > 0 && !layerContext.targetLocked
+                        && layerPanel.multiCount <= 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.merge_selected_down()
+                }
+            }
+            MenuRow {
+                label: "上移一层 (Ctrl+])"
+                active: layerPanel.multiCount >= 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.move_selected_layers(1)
+                }
+            }
+            MenuRow {
+                label: "下移一层 (Ctrl+[)"
+                active: layerPanel.multiCount >= 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.move_selected_layers(-1)
+                }
+            }
+            MenuRow {
+                label: "置顶 (Ctrl+Shift+])"
+                active: layerPanel.multiCount >= 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.move_selected_layers_to_edge(true)
+                }
+            }
+            MenuRow {
+                label: "置底 (Ctrl+Shift+[)"
+                active: layerPanel.multiCount >= 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.move_selected_layers_to_edge(false)
+                }
+            }
+            MenuRow {
+                label: "全选图层 (Ctrl+Alt+A)"
+                active: bridge.layer_count > 1
+                onActivated: {
+                    layerContext.visible = false
+                    bridge.select_all_layers()
                 }
             }
             MenuRow {
@@ -1963,16 +2036,18 @@ Item {
                 }
             }
             MenuRow {
-                label: "删除图层"
+                label: layerPanel.multiCount >= 2
+                       ? ("删除所选 " + layerPanel.multiCount + " 个图层")
+                       : "删除图层"
                 active: layerContext.targetIndex > 0 && !layerContext.targetLocked
                 onActivated: {
                     layerContext.visible = false
-                    const i = layerContext.targetIndex
-                    if (i >= 0) {
-                        bridge.select_layer(i)
-                        bridge.delete_selected_layers()
-                    }
+                    // ★右键时若该行已在多选集合里，选中态保持原样（onPressed
+                    // 只对「未选中行」做单选）——这里绝不能再 select_layer(i)，
+                    // 否则多选会被收成一层，「删除所选」变成「删除一层」。
+                    bridge.delete_selected_layers()
                 }
+            }
             }
         }
     }

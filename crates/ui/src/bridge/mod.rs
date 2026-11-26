@@ -809,6 +809,22 @@ pub mod qobject {
         #[qinvokable]
         fn delete_selected_layers(self: Pin<&mut Self>);
 
+        /// 删除分组：组、子组与其中全部图层，一条历史（空组也能删）。
+        #[qinvokable]
+        fn delete_group(self: Pin<&mut Self>, group_id: i32);
+
+        /// 选中图层整体上移（delta = +1）/ 下移（-1），一条历史。
+        #[qinvokable]
+        fn move_selected_layers(self: Pin<&mut Self>, delta: i32);
+
+        /// 选中图层整体置顶（true）/ 置底（false），一条历史。
+        #[qinvokable]
+        fn move_selected_layers_to_edge(self: Pin<&mut Self>, to_top: bool);
+
+        /// 选中所有普通图层（不含背景层）。
+        #[qinvokable]
+        fn select_all_layers(self: Pin<&mut Self>);
+
         // ---- 图层分组（普通编辑模式与 PSD 分层态走同一套）----
         // 组只是组织标签：不重排 layers、不改像素，所以保真 / 校准态下
         // 编组也不会把画面切回重建预览。
@@ -1614,7 +1630,9 @@ pub struct BridgeRust {
     paste_counter: RefCell<u32>,
     /// Opacity of the selected layer before the current live slider drag, so
     /// the committed history op can record the true pre-drag value.
-    opacity_live: RefCell<Option<f32>>,
+    /// 拖动不透明度滑杆期间的「起始值」快照：多选时是每层一份
+    /// `(index, opacity)`，松手提交时先还原再写一条批量历史。
+    opacity_live: RefCell<Option<Vec<(usize, f32)>>>,
     /// ★P0-2b1：拖动起点已并入 `Session::transform`（TransformSession::Move），
     /// 不再在 Bridge 上单独留一份容易和手势状态不同步的副本。
     /// The selected mark and its pre-drag geometry; live updates map

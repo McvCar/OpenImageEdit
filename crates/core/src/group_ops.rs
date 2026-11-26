@@ -217,6 +217,68 @@ impl Document {
         self.execute(EditOp::Batch(ops))
     }
 
+    /// 删除分组：组本身、所有后代组、以及其中的全部图层，一条历史。
+    ///
+    /// 与 `ungroup`（只摘标签、保留图层）互补——这正是面板上缺失的
+    /// 「删除组」。空组也能用（`ops` 里只有 SetGroups），所以它同时是
+    /// 清理「（空）」组的唯一入口。
+    ///
+    /// 组内任意成员被锁定则整体拒绝：静默跳过会让锁定层留在已不存在的
+    /// 组里变成孤儿（面板渲染不出来）。
+    ///
+    /// 返回被删掉的图层数（不含背景）。
+    pub fn delete_group(&mut self, gid: GroupId) -> Result<usize, EditError> {
+        if self.find_group(gid).is_none() {
+            return Err(EditError::GroupNotFound(gid));
+        }
+        // 该组 + 递归后代组。
+        let mut doomed = vec![gid];
+        let mut k = 0;
+        while k < doomed.len() {
+            let cur = doomed[k];
+            for g in &self.groups {
+                if g.parent == Some(cur) && !doomed.contains(&g.id) {
+                    doomed.push(g.id);
+                }
+            }
+            k += 1;
+        }
+        // 成员按 z 从高到低删除，下标才不会在删除过程中漂移。
+        let mut members: Vec<usize> = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.group.map(|g| doomed.contains(&g)).unwrap_or(false))
+            .map(|(i, _)| i)
+            .collect();
+        members.sort_unstable_by(|a, b| b.cmp(a));
+        if members.iter().any(|&i| self.layers[i].locked) {
+            return Err(EditError::GroupLocked);
+        }
+        let mut ops = Vec::new();
+        let mut removed = 0usize;
+        for &i in &members {
+            if i == 0 || self.layers[i].background {
+                continue;
+            }
+            ops.push(EditOp::RemoveLayer {
+                index: i,
+                layer: self.layers[i].clone(),
+            });
+            removed += 1;
+        }
+        let mut groups = self.groups.clone();
+        groups.retain(|g| !doomed.contains(&g.id));
+        if groups != self.groups {
+            ops.push(EditOp::SetGroups {
+                from: self.groups.clone(),
+                to: groups,
+            });
+        }
+        self.execute(EditOp::Batch(ops))?;
+        Ok(removed)
+    }
+
     pub fn rename_group(
         &mut self,
         gid: GroupId,
@@ -1452,5 +1514,86 @@ mod group_tests {
         assert!(doc.find_group(outer).is_some());
         assert!(doc.find_group(inner).is_some());
         assert_eq!(doc.flatten(), before_pixels);
+    }
+
+    #[test]
+    fn delete_group_removes_members_and_undoes_in_one_step() {
+        let mut doc = doc_with_layers(3);
+        let gid = doc.group_layers(&[1, 2], None).unwrap();
+        let before = doc.flatten();
+        let removed = doc.delete_group(gid).unwrap();
+        assert_eq!(removed, 2);
+        assert!(doc.find_group(gid).is_none());
+        assert_eq!(doc.layers.len(), 2, "背景 + 未编组的一层");
+        assert_eq!(doc.group_members(gid).len(), 0);
+
+        // 一条历史：一次撤销全部回来。
+        doc.undo().unwrap();
+        assert!(doc.find_group(gid).is_some());
+        assert_eq!(doc.group_members(gid), vec![1, 2]);
+        assert_eq!(doc.layers.len(), 4);
+        assert_eq!(doc.flatten(), before);
+
+        doc.redo().unwrap();
+        assert!(doc.find_group(gid).is_none());
+        assert_eq!(doc.layers.len(), 2);
+    }
+
+    #[test]
+    fn delete_group_also_removes_descendant_groups() {
+        let mut doc = doc_with_layers(4);
+        let outer = doc.group_layers(&[1, 2], None).unwrap();
+        let inner = doc.group_layers(&[3, 4], None).unwrap();
+        // 等价于「组内再编组」：把 inner 挂到 outer 下面。
+        doc.groups
+            .iter_mut()
+            .find(|g| g.id == inner)
+            .unwrap()
+            .parent = Some(outer);
+
+        let removed = doc.delete_group(outer).unwrap();
+        assert_eq!(removed, 4);
+        assert!(doc.find_group(outer).is_none());
+        assert!(doc.find_group(inner).is_none(), "后代组不能留成孤儿");
+        assert_eq!(doc.layers.len(), 1);
+
+        doc.undo().unwrap();
+        assert!(doc.find_group(outer).is_some());
+        assert!(doc.find_group(inner).is_some());
+        assert_eq!(doc.layers.len(), 5);
+    }
+
+    #[test]
+    fn delete_group_refuses_when_a_member_is_locked() {
+        let mut doc = doc_with_layers(3);
+        let gid = doc.group_layers(&[1, 2], None).unwrap();
+        doc.set_layer_locked(1, true).unwrap();
+        assert!(matches!(
+            doc.delete_group(gid),
+            Err(EditError::GroupLocked)
+        ));
+        assert_eq!(doc.layers.len(), 4, "拒绝时不能删掉任何一层");
+        assert!(doc.find_group(gid).is_some());
+    }
+
+    #[test]
+    fn delete_group_cleans_up_an_empty_group() {
+        let mut doc = doc_with_layers(3);
+        let gid = doc.group_layers(&[1, 2], None).unwrap();
+        // 模拟「用户逐层删光成员」后残留的（空）组。
+        let ops = vec![
+            EditOp::RemoveLayer {
+                index: 2,
+                layer: doc.layers[2].clone(),
+            },
+            EditOp::RemoveLayer {
+                index: 1,
+                layer: doc.layers[1].clone(),
+            },
+        ];
+        doc.execute(EditOp::Batch(ops)).unwrap();
+        assert_eq!(doc.group_members(gid).len(), 0);
+        assert_eq!(doc.delete_group(gid).unwrap(), 0);
+        assert!(doc.find_group(gid).is_none());
     }
 }

@@ -25,6 +25,8 @@ pub enum EditError {
     GroupNeedsTwoLayers,
     #[error("cannot move group {0} into its own subtree")]
     GroupCycle(GroupId),
+    #[error("group contains a locked layer")]
+    GroupLocked,
 }
 
 

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Window
-import QtQuick.Dialogs
 import com.imageedit
 import "../js/geometry.js" as Geometry
 import "../js/layers.js" as Layers
@@ -846,19 +845,43 @@ Item {
         w.requestActivate()
     }
 
-FileDialog {
-    id: openDialog
-    title: "打开图片"
-    nameFilters: [
-        "图片文件 (*.jpg *.jpeg *.jfif *.png *.gif *.bmp *.tif *.tiff *.webp *.tga *.dds *.ico *.qoi *.pbm *.pgm *.ppm *.pnm *.hdr *.psd)",
-        "所有文件 (*)"
-    ]
-    onAccepted: confirmThenOpen(selectedFile)
-    onVisibleChanged: if (visible) {
-        bridge.mark("dialog-opened");
-        if (bridge.auto_quit)
-            dialogQuitTimer.start();
+// 文件对话框按需加载：QtQuick.Dialogs 一进来就会载入 QuickDialogs2 /
+// QuickImpl / Templates2 / Network 约 6MB DLL，启动阶段用不到。
+// 真正的 FileDialog 在 EditorDialogs.qml，首次调用下面的 open() 时才实例化。
+Loader {
+    id: dialogsLoader
+    active: false
+    source: "EditorDialogs.qml"
+    onLoaded: {
+        item.host = root
+        item.dialogShown.connect(function () {
+            bridge.mark("dialog-opened")
+            if (bridge.auto_quit)
+                dialogQuitTimer.start()
+        })
+        item.openAccepted.connect(function (u) { root.confirmThenOpen(u) })
+        item.saveAccepted.connect(function (u) { bridge.save_as(root.saveTargetUrl(u)) })
+        item.psdSaveAccepted.connect(function (u) { bridge.save_as(root.withPsdSuffix(u)) })
     }
+}
+
+// 立即载入对话框集合（Loader 同步加载，返回时 item 已就绪）。
+function dialogs() {
+    if (!dialogsLoader.active)
+        dialogsLoader.active = true
+    return dialogsLoader.item
+}
+
+// 与原 FileDialog 同名的轻量外壳：既保住外部绑定（TitleBar）与
+// openDialog.open() 调用点，又不会在启动时创建对话框。
+QtObject {
+    id: openDialog
+    function open() { root.dialogs().openOpen() }
+}
+
+QtObject {
+    id: saveDialog
+    function open() { root.dialogs().openSave() }
 }
 
 Timer {
@@ -871,30 +894,6 @@ Timer {
     id: dialogProbeTimer
     interval: 500
     onTriggered: openDialog.open()
-}
-
-FileDialog {
-    id: saveDialog
-    title: "另存为"
-    fileMode: FileDialog.SaveFile
-    // 不写死 defaultSuffix：老写法固定 "png"，选了「Photoshop (*.psd)」
-    // 再输入不带扩展名的文件名，Qt 仍会补成 .png —— 用户以为存了 PSD，
-    // 实际写出去的是 PNG。后缀改为按当前选中的文件类型推导。
-    defaultSuffix: ""
-    nameFilters: ["Photoshop (*.psd)", "PNG (*.png)", "JPEG (*.jpg)", "WebP (*.webp)", "TIFF (*.tiff)", "BMP (*.bmp)", "TGA (*.tga)", "QOI (*.qoi)", "ICO (*.ico)"]
-    onAccepted: bridge.save_as(root.saveTargetUrl(selectedFile))
-}
-
-// 「另存为 PSD…」：普通图片（或任何非 PSD 文档）也能把当前图层栈写成
-// 一份 PSD。过滤器锁死 Photoshop、后缀固定 .psd，不依赖原生对话框的
-// 默认后缀行为；分组是编辑器元数据，写进 PSD 会展开成平级图层。
-FileDialog {
-    id: psdSaveDialog
-    title: "另存为 PSD"
-    fileMode: FileDialog.SaveFile
-    defaultSuffix: "psd"
-    nameFilters: ["Photoshop (*.psd)"]
-    onAccepted: bridge.save_as(root.withPsdSuffix(selectedFile))
 }
 
 Shortcut { sequences: [StandardKey.Open]; onActivated: openDialog.open() }
@@ -971,6 +970,7 @@ Shortcut { id: deleteShortcut
                     && !(fontPopover.visible && fontPopover.sizeInput.activeFocus)
                     && !root.selFieldEditing
                     && root.renamingIndex < 0
+                    && layerPanel.renamingGroupId < 0
                     && (root.selExists || bridge.selected_mark >= 0
                     || bridge.selected_layer >= 0
                     || (function () {
@@ -981,8 +981,26 @@ Shortcut { id: deleteShortcut
            onActivated: onDeleteKey() }
 Shortcut { sequence: "Ctrl+A"
            enabled: !bridge.editingLocked && bridge.image_width > 0 && root.renamingIndex < 0
+                    && layerPanel.renamingGroupId < 0
                     && !root.selFieldEditing
            onActivated: selectAllCanvas() }
+// ---- 图层顺序 / 全选（PS 语义；Ctrl+E 已被调色面板占用，合并向下只留菜单入口）----
+Shortcut { sequence: "Ctrl+Alt+A"; enabled: !bridge.editingLocked
+           && bridge.layer_count > 1 && root.renamingIndex < 0
+           && layerPanel.renamingGroupId < 0
+           onActivated: bridge.select_all_layers() }
+Shortcut { sequence: "Ctrl+]"; enabled: !bridge.editingLocked && bridge.selected_layer >= 0
+           && root.renamingIndex < 0 && layerPanel.renamingGroupId < 0
+           onActivated: bridge.move_selected_layers(1) }
+Shortcut { sequence: "Ctrl+["; enabled: !bridge.editingLocked && bridge.selected_layer >= 0
+           && root.renamingIndex < 0 && layerPanel.renamingGroupId < 0
+           onActivated: bridge.move_selected_layers(-1) }
+Shortcut { sequence: "Ctrl+Shift+]"; enabled: !bridge.editingLocked && bridge.selected_layer >= 0
+           && root.renamingIndex < 0 && layerPanel.renamingGroupId < 0
+           onActivated: bridge.move_selected_layers_to_edge(true) }
+Shortcut { sequence: "Ctrl+Shift+["; enabled: !bridge.editingLocked && bridge.selected_layer >= 0
+           && root.renamingIndex < 0 && layerPanel.renamingGroupId < 0
+           onActivated: bridge.move_selected_layers_to_edge(false) }
 // ---- 选区（PS 快捷键）----
 // V = 移动工具开关（开：图层可拖可缩放；关：手柄收起，碰不到图层）。
 Shortcut {
@@ -1876,6 +1894,11 @@ function onDeleteKey() {
         return
     }
     if (bridge.selected_layer >= 0) {
+        // 多选时 Delete 删除**所有选中层**（一条历史，锁定/背景会被跳过并提示）。
+        if (bridge.selectedLayerCount >= 2) {
+            bridge.delete_selected_layers()
+            return
+        }
         if (!Layers.isLocked(root.selLayer))
             bridge.delete_selected_layer()
         return
@@ -1985,6 +2008,7 @@ function onEscape() {
     }
     if (layerPanel.contextVisible) { layerPanel.closeContext(); return }
     if (root.renamingIndex >= 0) { root.renamingIndex = -1; return }
+    if (layerPanel.renamingGroupId >= 0) { layerPanel.renamingGroupId = -1; return }
     if (confirmOverlay.visible) { confirmCancel(); return }
     if (psdHintOverlay.visible) { psdHintOverlay.dismiss(); return }
     if (resizeOverlay.visible) { resizeOverlay.visible = false; return }
@@ -2871,6 +2895,11 @@ function topLayerAt(mx, my) {
             // 点击，否则「点空白」会选中蒙版图（用户报的 bug）。alpha 已含
             // 蒙版（core::hit_alpha_at）；阈值 16 让半透明边缘仍可点中。
             // 保真模式只有 1 层合成、无逐层数据，i 缺失时退回矩形判定。
+            // ★点在画布外（图像坐标越界）时没有像素可采样，只能按矩形命中。
+            //   否则把图层内容拖出画布后，就再也点不中它、永远拖不回来。
+            if (ix < 0 || iy < 0
+                    || ix >= bridge.image_width || iy >= bridge.image_height)
+                return l
             if (l.i === undefined || l.i < 0)
                 return l
             if (bridge.layer_hit_alpha(l.i, Math.floor(ix), Math.floor(iy)) >= 16)
@@ -3020,11 +3049,9 @@ function suffixForFilter(name) {
 
 // `selectedNameFilter` 只在对话框打开期间有效，缺属性时静默退化为 png。
 function currentSaveFilter() {
-    try {
-        return String(saveDialog.selectedNameFilter || "")
-    } catch (e) {
+    if (!dialogsLoader.item)
         return ""
-    }
+    return dialogsLoader.item.currentFilter()
 }
 
 function saveTargetUrl(url) {
@@ -3071,9 +3098,7 @@ function openSaveAsPsd() {
     if (bridge.saving)
         return
     const u = psdSaveUrl()
-    if (u.length > 0)
-        psdSaveDialog.currentFile = u
-    psdSaveDialog.open()
+    dialogs().openPsd(u)
 }
 
 // Ctrl+S: overwrite the file the image was loaded from. A document with

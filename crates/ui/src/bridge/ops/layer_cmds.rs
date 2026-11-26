@@ -332,28 +332,23 @@ impl qobject::Bridge {
         }
     }
 
-    /// 复制选中的图层（多选时逐个复制）。副本插到原件上方并偏移 8px。
+    /// 复制选中的图层（多选时一次复制完，**一条历史**）。副本插到原件上方并偏移 8px。
     pub fn duplicate_selected_layer(mut self: Pin<&mut Self>) {
         let targets = self.as_mut().selection_indices();
         let viewport = *self.viewport.borrow();
-        let result: Result<Vec<usize>, String> = (|| {
+        let result: Result<Vec<usize>, String> = {
             let mut guard = self.session.borrow_mut();
             let Some(session) = guard.as_mut() else {
-                return Err("no document".into());
+                return;
             };
-            let mut made = Vec::new();
-            // 从高到低复制：插在上方会让后面的下标整体上移，逆序处理
-            // 才不会把下一个要复制的层指错。
-            for &i in targets.iter().rev() {
-                match session.doc.duplicate_layer(i) {
-                    Ok(at) => made.push(at),
-                    Err(e) => return Err(e.to_string()),
+            match session.doc.duplicate_layers(&targets) {
+                Ok(made) => {
+                    session.dirty = true;
+                    Ok(made)
                 }
+                Err(e) => Err(e.to_string()),
             }
-            made.reverse();
-            session.dirty = true;
-            Ok(made)
-        })();
+        };
         match result {
             Ok(made) => {
                 {
@@ -822,21 +817,24 @@ impl qobject::Bridge {
     pub fn delete_selected_layers(mut self: Pin<&mut Self>) {
         let targets = self.as_mut().selection_indices();
         let viewport = *self.viewport.borrow();
-        let result: Result<usize, String> = {
+        let result: Result<(usize, usize), String> = {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
                 None => Err("no document".into()),
                 Some(session) => {
                     let mut ops = Vec::new();
+                    let mut skipped = 0usize;
                     // 从高到低删，下标才不会在删除过程中错位。
                     for &i in targets.iter().rev() {
                         if i == 0 {
-                            continue; // 背景层不支持删除，只能清空像素
+                            skipped += 1; // 背景层不支持删除，只能清空像素
+                            continue;
                         }
                         let Some(layer) = session.doc.layers.get(i) else {
                             continue;
                         };
                         if layer.locked {
+                            skipped += 1;
                             continue;
                         }
                         ops.push(editcore::EditOp::RemoveLayer {
@@ -845,7 +843,7 @@ impl qobject::Bridge {
                         });
                     }
                     if ops.is_empty() {
-                        Ok(0)
+                        Ok((0, skipped))
                     } else {
                         let n = ops.len();
                         session
@@ -854,14 +852,14 @@ impl qobject::Bridge {
                             .map_err(|e| e.to_string())
                             .map(|()| {
                                 session.dirty = true;
-                                n
+                                (n, skipped)
                             })
                     }
                 }
             }
         };
         match result {
-            Ok(n) if n > 0 => {
+            Ok((n, skipped)) if n > 0 => {
                 {
                     let mut guard = self.session.borrow_mut();
                     if let Some(s) = guard.as_mut() {
@@ -871,11 +869,185 @@ impl qobject::Bridge {
                 self.as_mut().set_selected_layer(-1);
                 self.as_mut().refresh_preview();
                 self.as_mut().set_selection_indices(&[]);
-                println!("{{\"phase\":\"ui\",\"event\":\"layers-deleted\",\"count\":{n}}}");
+                if skipped > 0 {
+                    self.as_mut().set_status(QString::from(
+                        format!("已删除 {n} 个图层，跳过 {skipped} 个锁定/背景图层").as_str(),
+                    ));
+                }
+                println!(
+                    "{{\"phase\":\"ui\",\"event\":\"layers-deleted\",\"count\":{n},\"skipped\":{skipped}}}"
+                );
+            }
+            Ok((_, skipped)) if skipped > 0 => {
+                self.as_mut().set_status(QString::from(
+                    format!("选中的 {skipped} 个图层不可删除（锁定或背景）").as_str(),
+                ));
             }
             Ok(_) => {}
             Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
+    }
+
+    /// 删除分组（组、子组与全部成员，一条历史）。空组也能删。
+    pub fn delete_group(mut self: Pin<&mut Self>, group_id: i32) {
+        if group_id <= 0 {
+            return;
+        }
+        let viewport = *self.viewport.borrow();
+        let result: Result<usize, String> = {
+            let mut guard = self.session.borrow_mut();
+            match guard.as_mut() {
+                None => Err("no document".into()),
+                Some(session) => match session.doc.delete_group(group_id as u32) {
+                    Ok(n) => {
+                        session.dirty = true;
+                        Ok(n)
+                    }
+                    Err(editcore::EditError::GroupLocked) => {
+                        Err("组内有锁定图层，先解锁再删除".into())
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
+            }
+        };
+        match result {
+            Ok(n) => {
+                {
+                    let mut guard = self.session.borrow_mut();
+                    if let Some(s) = guard.as_mut() {
+                        s.refit_if_needed(viewport);
+                    }
+                }
+                self.as_mut().set_selected_layer(-1);
+                self.as_mut().refresh_preview();
+                self.as_mut().set_selection_indices(&[]);
+                println!(
+                    "{{\"phase\":\"ui\",\"event\":\"group-deleted\",\"gid\":{group_id},\"layers\":{n}}}"
+                );
+            }
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
+        }
+    }
+
+    /// 选中图层整体上移 / 下移一格（保持相对顺序，一条历史）。
+    pub fn move_selected_layers(mut self: Pin<&mut Self>, delta: i32) {
+        if delta == 0 {
+            return;
+        }
+        let targets = self.as_mut().selection_indices();
+        if targets.is_empty() {
+            return;
+        }
+        if targets.iter().any(|&i| self.layer_locked(i)) {
+            self.as_mut()
+                .set_status(QString::from("已锁定的图层不能调整顺序"));
+            return;
+        }
+        let viewport = *self.viewport.borrow();
+        let primary_id = {
+            let guard = self.session.borrow();
+            guard.as_ref().and_then(|s| {
+                s.doc
+                    .layers
+                    .get(*self.selected_layer() as usize)
+                    .map(|l| l.id)
+            })
+        };
+        let result: Result<bool, String> = {
+            let mut guard = self.session.borrow_mut();
+            match guard.as_mut() {
+                None => Err("no document".into()),
+                Some(session) => match session.doc.shift_layers(&targets, delta) {
+                    Ok(()) => {
+                        session.dirty = true;
+                        Ok(true)
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
+            }
+        };
+        println!(
+            "{{\"phase\":\"ui\",\"event\":\"layers-move\",\"delta\":{delta},\"count\":{},\"ok\":{}}}",
+            targets.len(),
+            result.is_ok()
+        );
+        if result.as_ref().ok().copied() == Some(true) {
+            let new_primary = primary_id.and_then(|id| {
+                let guard = self.session.borrow();
+                guard
+                    .as_ref()
+                    .and_then(|s| s.doc.layers.iter().position(|l| l.id == id))
+            });
+            if let Some(ix) = new_primary {
+                self.as_mut().set_selected_layer(ix as i32);
+            }
+        }
+        self.as_mut().apply_layer_edit(viewport, result);
+    }
+
+    /// 选中图层整体置顶 / 置底（背景始终留在最底，一条历史）。
+    pub fn move_selected_layers_to_edge(mut self: Pin<&mut Self>, to_top: bool) {
+        let targets = self.as_mut().selection_indices();
+        if targets.is_empty() {
+            return;
+        }
+        if targets.iter().any(|&i| self.layer_locked(i)) {
+            self.as_mut()
+                .set_status(QString::from("已锁定的图层不能调整顺序"));
+            return;
+        }
+        let viewport = *self.viewport.borrow();
+        let primary_id = {
+            let guard = self.session.borrow();
+            guard.as_ref().and_then(|s| {
+                s.doc
+                    .layers
+                    .get(*self.selected_layer() as usize)
+                    .map(|l| l.id)
+            })
+        };
+        let result: Result<bool, String> = {
+            let mut guard = self.session.borrow_mut();
+            match guard.as_mut() {
+                None => Err("no document".into()),
+                Some(session) => match session.doc.move_layers_to_edge(&targets, to_top) {
+                    Ok(()) => {
+                        session.dirty = true;
+                        Ok(true)
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
+            }
+        };
+        if result.as_ref().ok().copied() == Some(true) {
+            let new_primary = primary_id.and_then(|id| {
+                let guard = self.session.borrow();
+                guard
+                    .as_ref()
+                    .and_then(|s| s.doc.layers.iter().position(|l| l.id == id))
+            });
+            if let Some(ix) = new_primary {
+                self.as_mut().set_selected_layer(ix as i32);
+            }
+        }
+        self.as_mut().apply_layer_edit(viewport, result);
+    }
+
+    /// 选中所有普通图层（不含背景）。
+    pub fn select_all_layers(mut self: Pin<&mut Self>) {
+        let n = {
+            let guard = self.session.borrow();
+            match guard.as_ref() {
+                Some(session) => session.doc.layers.len(),
+                None => 0,
+            }
+        };
+        if n <= 1 {
+            return;
+        }
+        let indices: Vec<usize> = (1..n).collect();
+        self.as_mut().set_selected_layer((n - 1) as i32);
+        self.as_mut().set_selection_indices(&indices);
     }
 }
 
