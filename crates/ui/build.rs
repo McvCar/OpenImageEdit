@@ -19,6 +19,7 @@ fn main() {
                 "qml/RenameWindow.qml",
                 "qml/editor/DocWindow.qml",
                 "qml/editor/EditorContent.qml",
+                "qml/editor/EditorDialogs.qml",
                 "qml/panels/AdjustPanel.qml",
                 "qml/panels/CanvasSurface.qml",
                 "qml/panels/CanvasView.qml",
