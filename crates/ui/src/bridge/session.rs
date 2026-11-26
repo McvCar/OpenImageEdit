@@ -64,6 +64,13 @@ pub(in crate::bridge) struct Session {
     /// Ctrl+S asks for confirmation once instead of baking those losses into
     /// the source file.
     pub(in crate::bridge) psd_lossy: bool,
+    /// 字节级补丁保存所需的上下文（装载时抓）。`None` = 只能整份重编码：
+    /// 非分层稿、降采样、非 8bit RGB，或用了「合并预览」占位。
+    ///
+    /// 有它的时候，保存会把**没改动过**的层整条照抄原文件（风格块、调整层、
+    /// 文字描述符、画布外像素都留着），只重写真正动过的记录；结构一变
+    /// （增删层 / 改组）就自动回退整份重编码。
+    pub(in crate::bridge) psd_patch: Option<PsdPatch>,
     /// Decoder hint shown in the status bar (e.g. PSD flattened preview).
     pub(in crate::bridge) note: Option<String>,
     /// 分层编辑态的「原生预览校准」。None = 当前不是可校准的分层文档。
@@ -521,6 +528,8 @@ pub(in crate::bridge) struct SaveMsg {
     pub(in crate::bridge) bytes: Result<Vec<u8>, String>,
     pub(in crate::bridge) encode_ms: u64,
     pub(in crate::bridge) is_psd: bool,
+    /// 这次 PSD 保存是否走了字节级补丁（原结构原样保留）。
+    pub(in crate::bridge) patched: bool,
 }
 
 /// Everything the UI thread needs to finish a save once the worker is done.
@@ -535,20 +544,77 @@ pub(in crate::bridge) struct SaveJob {
     pub(in crate::bridge) rx: mpsc::Receiver<SaveMsg>,
 }
 
+/// 字节级补丁保存的上下文：装载时抓的「原文件长什么样」。
+///
+/// 只存定位信息与快照，不存原文件字节 —— 保存时从磁盘重新读并重新解析，
+/// 因此文件被外部改过也不会写出错位数据（记录名对不上就回退）。
+#[derive(Clone)]
+pub(in crate::bridge) struct PsdPatch {
+    pub(in crate::bridge) src: PathBuf,
+    /// 与 `doc.layers` 一一对应：该层来自源文件第几条记录。
+    pub(in crate::bridge) record_of_layer: Vec<Option<u32>>,
+    /// 与 `doc.layers` 一一对应的装载时状态快照。
+    pub(in crate::bridge) snapshots: Vec<Option<decode::LayerSnapshot>>,
+    pub(in crate::bridge) ids: Vec<u32>,
+    /// 源文件每条记录的名字（按记录顺序），用于确认文件没被换过。
+    pub(in crate::bridge) record_names: Vec<String>,
+    /// 装载时的组签名（名字 / 显隐 / 不透明度 / 混合 / 穿透）。
+    /// 组属性一变，分隔记录就不能整条照抄了 —— 保存时会退回整份重编码。
+    pub(in crate::bridge) group_sig: Vec<(String, bool, u8, String, bool)>,
+}
+
 /// Encode a cloned Document snapshot on a worker thread. `catch_unwind`
 /// keeps a malformed layer from taking down the app (panic=unwind is a
 /// release hard constraint). Dropping the receiver cancels the job.
+///
+/// PSD 保存优先走「字节级补丁」：没改动的记录整条照抄，保住样式块 / 调整层 /
+/// 文字 / 画布外像素；打不了补丁（结构变了、文件对不上）就自动回退整份编码。
 pub(in crate::bridge) fn spawn_save_job(
     doc: &Document,
     format: SaveFormat,
     quality: u8,
+    patch: Option<PsdPatch>,
 ) -> mpsc::Receiver<SaveMsg> {
     let snapshot = doc.clone();
     let (tx, rx) = mpsc::channel::<SaveMsg>();
     std::thread::spawn(move || {
         let t0 = Instant::now();
+        let mut patched = false;
         let bytes: Result<Vec<u8>, String> =
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let (Some(p), SaveFormat::Psd) = (patch.as_ref(), format) {
+                    if let Some(orig) = std::fs::read(&p.src).ok() {
+                        let plan = decode::PatchPlan {
+                            record_of_layer: &p.record_of_layer,
+                            snapshots: &p.snapshots,
+                            ids: &p.ids,
+                            record_names: &p.record_names,
+                        };
+                        match decode::encode_psd_patched(&snapshot, &orig, plan) {
+                            Ok(Some(v)) => {
+                                patched = true;
+                                println!(
+                                    "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"patch\",\
+                                     \"bytes\":{}}}",
+                                    v.len()
+                                );
+                                return Ok(v);
+                            }
+                            Ok(None) => {
+                                println!(
+                                    "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"full\"}}"
+                                );
+                            }
+                            Err(e) => {
+                                println!(
+                                    "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"full\",\
+                                     \"why\":\"{}\"}}",
+                                    e
+                                );
+                            }
+                        }
+                    }
+                }
                 encode_document(&snapshot, format, quality)
             })) {
                 Ok(Ok(v)) => Ok(v),
@@ -559,9 +625,117 @@ pub(in crate::bridge) fn spawn_save_job(
             bytes,
             encode_ms: t0.elapsed().as_millis().min(u64::MAX as u128) as u64,
             is_psd: matches!(format, SaveFormat::Psd),
+            patched,
         });
     });
     rx
+}
+
+/// 装配「记录 ↔ 文档层」对应表与装载时快照（字节级补丁保存用）。
+///
+/// 返回 `None` 的情况一律回退整份重编码：没有记录定位信息、降采样过（画布
+/// 尺寸与原文件不一致）、层数与记录数对不上。
+fn build_psd_patch(
+    doc: &Document,
+    record_indices: &[Option<u32>],
+    info: Option<decode::psd_patch::PatchInfo>,
+    path: &Path,
+    downsampled: bool,
+) -> Option<PsdPatch> {
+    let info = info?;
+    if downsampled || doc.layers.len() != record_indices.len() + 1 {
+        return None;
+    }
+    let mut record_of_layer: Vec<Option<u32>> = Vec::with_capacity(doc.layers.len());
+    let mut snapshots: Vec<Option<decode::LayerSnapshot>> = Vec::with_capacity(doc.layers.len());
+    record_of_layer.push(None); // 0 号位是合成背景占位，文件里没有这条记录
+    snapshots.push(None);
+    for (i, rec) in record_indices.iter().enumerate() {
+        let layer = &doc.layers[i + 1];
+        // 落点必须与写回时同一套算法：带变换（旋转/缩放）的层 `img()` 与
+        // `plane()` 尺寸不同，拿 `img()` 当快照会把它误判成「改动过」。
+        let place = decode::placement(layer, (doc.canvas.width, doc.canvas.height));
+        let Some((pl, pt, pr, pb)) = place else {
+            // 没有可写像素（整层在画布外）：记录整条照抄，不做映射。
+            record_of_layer.push(None);
+            snapshots.push(None);
+            continue;
+        };
+        record_of_layer.push(*rec);
+        snapshots.push(rec.map(|_| decode::LayerSnapshot {
+            name: layer.name.clone(),
+            offset: (pl, pt),
+            size: ((pr - pl).max(0) as u32, (pb - pt).max(0) as u32),
+            opacity: (layer.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+            // 存「自身显隐」，与写回时的语义一致（组折叠不算改动）。
+            visible: doc.layer_display_visible(i + 1),
+            clipping: layer.clipping,
+            blend: layer.blend,
+            has_mask: layer.mask.is_some(),
+            hash: decode::image_hash(layer.img()),
+        }));
+    }
+    if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() {
+        for i in 0..doc.layers.len().min(8) {
+            println!(
+                "{{\"phase\":\"decode\",\"event\":\"patch-map\",\"i\":{i},\"rec\":{:?},\"name\":\"{}\"}}",
+                record_of_layer[i],
+                doc.layers[i].name.replace('"', "'")
+            );
+        }
+    }
+    let group_sig = doc
+        .groups
+        .iter()
+        .map(|g| {
+            (
+                g.name.clone(),
+                g.visible,
+                (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                format!("{:?}", g.blend),
+                g.pass_through,
+            )
+        })
+        .collect();
+    Some(PsdPatch {
+        src: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        record_of_layer,
+        snapshots,
+        ids: doc.layers.iter().map(|l| l.id).collect(),
+        record_names: info.records.iter().map(|r| r.name.clone()).collect(),
+        group_sig,
+    })
+}
+
+impl PsdPatch {
+    /// 这份文档现在还能不能打补丁（层结构、顺序、组属性都没变）。
+    ///
+    /// UI 用它决定「覆盖会丢结构」的确认框还弹不弹 —— 只能整份重编码时
+    /// （增删层、改组）才需要提醒。实际保存时还会再校验一次文件，任何一项
+    /// 对不上就静默回退，不会写出错位数据。
+    pub(in crate::bridge) fn matches(&self, doc: &Document) -> bool {
+        if self.ids.len() != doc.layers.len() {
+            return false;
+        }
+        if self
+            .ids
+            .iter()
+            .zip(doc.layers.iter())
+            .any(|(want, layer)| *want != layer.id)
+        {
+            return false;
+        }
+        if self.group_sig.len() != doc.groups.len() {
+            return false;
+        }
+        doc.groups.iter().zip(self.group_sig.iter()).all(|(g, sig)| {
+            sig.0 == g.name
+                && sig.1 == g.visible
+                && sig.2 == (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+                && sig.3 == format!("{:?}", g.blend)
+                && sig.4 == g.pass_through
+        })
+    }
 }
 
 /// Longest-edge cap applied when the user enables downsampling-first open.
@@ -1083,7 +1257,7 @@ impl Session {
         let t0 = Instant::now();
         let layered = matches!(&layers, Some(set) if !set.layers.is_empty());
         let lossy = matches!(&layers, Some(set) if !set.layers.is_empty() && !set.degraded.is_empty());
-        let (doc, note) = match layers {
+        let (doc, note, patch) = match layers {
             Some(set) if !set.layers.is_empty() => {
                 let group_count = set.groups.len();
                 let mut text = format!("PSD 分层已就绪：{} 个可编辑图层", set.layer_count());
@@ -1105,6 +1279,11 @@ impl Session {
                 }
                 let group_seeds = set.group_seeds();
                 let icc_profile = set.icc_profile.clone();
+                // 补丁保存要「记录 ↔ 文档层」的对应关系，`into_seeds()` 会把
+                // set 消费掉，先取下来。
+                let record_indices: Vec<Option<u32>> =
+                    set.layers.iter().map(|l| l.record_index).collect();
+                let patch_info = set.patch.clone();
                 let mut doc = Document::from_psd_layers_with_groups(
                     set.canvas,
                     set.into_seeds(),
@@ -1112,9 +1291,20 @@ impl Session {
                 );
                 // 显示时转：图层保持文档空间，合成出口统一转 sRGB。
                 doc.set_icc_profile(icc_profile.as_deref());
-                (doc, Some(text))
+                let patch = build_psd_patch(
+                    &doc,
+                    &record_indices,
+                    patch_info,
+                    path,
+                    decoded.downsampled_from.is_some(),
+                );
+                (doc, Some(text), patch)
             }
-            _ => (Document::from_image(decoded.image), decoded.note.clone()),
+            _ => (
+                Document::from_image(decoded.image),
+                decoded.note.clone(),
+                None,
+            ),
         };
         let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
         let zoom = fit_zoom(doc.canvas, viewport, dpr);
@@ -1145,6 +1335,7 @@ impl Session {
                 downsampled_from: decoded.downsampled_from,
                 psd_layered: layered,
                 psd_lossy: lossy,
+                psd_patch: patch,
                 note,
                 calibration: None,
                 dpr,
@@ -1852,6 +2043,17 @@ impl Session {
             return false;
         }
         let canvas = self.doc.canvas;
+        // ★活动层有像素落在画布外时，下面按画布网格烘焙会逐像素裁掉界外内容
+        //   （cx/cy 越界 continue）→ 拖动期间整层看起来透明，松手走 CPU 落定帧
+        //   才出现。这类层改用 CPU 逐帧合成：速度略慢，但所见即所得。
+        let b = layer.bounds();
+        if b.x < 0
+            || b.y < 0
+            || b.x as i64 + b.width as i64 > canvas.width as i64
+            || b.y as i64 + b.height as i64 > canvas.height as i64
+        {
+            return false;
+        }
         // ★用 QML 传来的实际显示比例（见 [`display_from_scale`]），别用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
         // ★拖动纹理按 canvas 分辨率烘（不按物理像素）：高倍缩放下避免内存
@@ -2111,6 +2313,17 @@ impl Session {
                 return false;
             }
             if l.blend != editcore::BlendMode::Normal {
+                return false;
+            }
+            // ★同 `gpu_begin`：组内有像素在画布外的层，画布网格纹理会把界外
+            //   内容裁掉（拖动期整组透明、松手才出现）→ 回退 CPU 逐帧合成。
+            let b = l.bounds();
+            let c = self.doc.canvas;
+            if b.x < 0
+                || b.y < 0
+                || b.x as i64 + b.width as i64 > c.width as i64
+                || b.y as i64 + b.height as i64 > c.height as i64
+            {
                 return false;
             }
         }

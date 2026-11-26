@@ -401,7 +401,11 @@ def phase_b():
                 unexplained.append("%s(%s @%s %s)"
                                    % (name, n["kind"], n["offset"], n["size"]))
     lost = sum(gone_counts.values())
-    if not unexplained:
+    if not unexplained and lost == 0:
+        rec("B4", "层记录数不变", "PASS",
+            "%d -> %d 叶子层（调整层/画布外层都原样写回）"
+            % (sa["leaves"], sb["leaves"]))
+    elif not unexplained:
         rec("B4", "层记录数（少 %d 个，全部有解释）" % lost, "WARN",
             "%d -> %d 叶子层：调整层 %d（烘焙成像素）+ 画布外 %d（模型裁在画布内）"
             % (sa["leaves"], sb["leaves"], gone_adj, gone_out))
@@ -711,6 +715,26 @@ def phase_d():
                     "MAE %.4f，最大差 %d" % (mae, int(np.abs(d).max())))
     except Exception as exc:  # noqa: BLE001
         rec("D6", "移动层像素内容不变", "SKIP", str(exc))
+
+    # D7 移动一个层不该动到别人的记录：样式总量、调整层数、文字层数都不变
+    try:
+        _, na = psd_nodes(SRC)
+        _, nb = psd_nodes(work)
+        fx_a = sum(1 for n in na if n["fx"])
+        fx_b = sum(1 for n in nb if n["fx"])
+        from collections import Counter
+        ka = Counter(n["kind"] for n in na if not n["group"])
+        kb = Counter(n["kind"] for n in nb if not n["group"])
+        adj_a = sum(v for k, v in ka.items() if k in ADJUST_KINDS)
+        adj_b = sum(v for k, v in kb.items() if k in ADJUST_KINDS)
+        ok = fx_b == fx_a and adj_b == adj_a and kb.get("type", 0) == ka.get("type", 0)
+        rec("D7", "移动后其它层的结构没被动（样式/调整层/文字）",
+            "PASS" if ok else "FAIL",
+            "样式 %d->%d、调整层 %d->%d、文字 %d->%d"
+            % (fx_a, fx_b, adj_a, adj_b,
+               ka.get("type", 0), kb.get("type", 0)))
+    except Exception as exc:  # noqa: BLE001
+        rec("D7", "移动后其它层结构未变", "SKIP", str(exc))
 
 
 # --------------------------------------------------------------------------

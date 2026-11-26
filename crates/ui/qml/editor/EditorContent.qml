@@ -3110,6 +3110,11 @@ function saveOrSaveAs() {
 
 // 覆盖写回会丢结构、且用户还没确认过 → 需要先弹一次警告。
 function needsLossySaveWarn() {
+    // 字节级补丁保存能保住原结构（移动/改名/不透明度/单层像素编辑都只重写
+    // 那几条记录），这时候不该再拿「会丢失结构」吓用户。只有增删过图层、
+    // 改过组这类「只能整份重编码」的改动才需要弹确认。
+    if (bridge.psd_patch_viable())
+        return false
     return bridge.psdWriteLossy && !bridge.psdLossyAck
 }
 

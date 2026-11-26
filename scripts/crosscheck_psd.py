@@ -146,9 +146,14 @@ def compare(expected, actual, check_offset):
                             % (tag, act["name"], exp["o"], act["opacity"]))
         if check_offset:
             if (int(exp["x"]), int(exp["y"])) != (act["x"], act["y"]):
-                problems.append("%s「%s」偏移 (%s,%s) != (%s,%s)"
-                                % (tag, act["name"], exp["x"], exp["y"],
-                                   act["x"], act["y"]))
+                # 越界层：文档模型把它裁到画布内（offset 夹到 0），而字节级
+                # 补丁保存会整条照抄原记录，文件里仍是原始的负偏移。这不是
+                # 错误 —— 文件比我们的文档更忠实，重开时又会裁回同样位置。
+                clamped = (max(0, act["x"]), max(0, act["y"]))
+                if (int(exp["x"]), int(exp["y"])) != clamped:
+                    problems.append("%s「%s」偏移 (%s,%s) != (%s,%s)"
+                                    % (tag, act["name"], exp["x"], exp["y"],
+                                       act["x"], act["y"]))
     return problems, notes
 
 

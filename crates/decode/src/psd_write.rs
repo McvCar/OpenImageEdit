@@ -214,12 +214,46 @@ enum PsdRecord {
     },
 }
 
+/// 一个图层在画布上的落点（左/上/右/下，已裁进画布；`None` = 没有可写像素）。
+///
+/// 保存与「装载时快照」必须用同一套算法，否则带变换（旋转/缩放）的层会被
+/// 误判成「改动过」而重编码 —— 实测会丢掉那一层的图层样式。
+pub fn placement(
+    layer: &editcore::Layer,
+    canvas: (u32, u32),
+) -> Option<(i32, i32, i32, i32)> {
+    let (plane, (ox, oy)) = layer.plane();
+    let pw = plane.width() as i64;
+    let ph = plane.height() as i64;
+    if pw == 0 || ph == 0 {
+        return None;
+    }
+    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
+    let (x0, y0) = (ox as i64, oy as i64);
+    let nx0 = x0.clamp(0, cw);
+    let ny0 = y0.clamp(0, ch);
+    let nx1 = (x0 + pw).clamp(0, cw);
+    let ny1 = (y0 + ph).clamp(0, ch);
+    if nx1 <= nx0 || ny1 <= ny0 {
+        return None;
+    }
+    Some((nx0 as i32, ny0 as i32, nx1 as i32, ny1 as i32))
+}
+
 /// Build the PSD layer records. A PSD file stores layer records bottom-to-top,
 /// which is exactly `doc.layers` order, so they are written in order. (The
 /// vendored parser reverses the records as it reads them, and
 /// `psd_layers::build_layers` reverses that back — reversing here as well would
 /// flip the stack on every save/reopen round-trip.)
 fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeError> {
+    Ok(prepare_layers_indexed(doc)?.into_iter().map(|(_, l)| l).collect())
+}
+
+/// 同 [`prepare_layers`]，但带上文档里的层下标 —— 补丁保存要把每条记录对回
+/// 文档层，光有 PreparedLayer 的顺序不够（有些层会被跳过）。
+fn prepare_layers_indexed(
+    doc: &Document,
+) -> Result<Vec<(usize, PreparedLayer)>, crate::DecodeError> {
     let cw = doc.canvas.width as i64;
     let ch = doc.canvas.height as i64;
     let mut out = Vec::new();
@@ -314,7 +348,7 @@ fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeErr
                 default: m.default,
             })
         });
-        out.push(PreparedLayer {
+        out.push((idx, PreparedLayer {
             top: ny0 as i32,
             left: nx0 as i32,
             bottom: ny1 as i32, // exclusive (parser subtracts one)
@@ -337,7 +371,7 @@ fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeErr
             knockout: layer.knockout,
             transparency_shapes: layer.transparency_shapes,
             group: layer.group,
-        });
+        }));
     }
 
     if out.len() > i16::MAX as usize {
@@ -903,6 +937,358 @@ pub fn encode_document(
         crate::SaveFormat::Psd => encode_psd(doc, quality),
         crate::SaveFormat::Image(f) => crate::encode(&doc.flatten(), f, quality),
     }
+}
+
+// ---------------------------------------------------------------------------
+// 字节级补丁保存
+// ---------------------------------------------------------------------------
+
+/// 装配时某一层的「原始状态」快照，补丁保存用它判断这层有没有被改过。
+#[derive(Debug, Clone)]
+pub struct LayerSnapshot {
+    pub name: String,
+    pub offset: (i32, i32),
+    pub size: (u32, u32),
+    pub opacity: u8,
+    pub visible: bool,
+    pub clipping: bool,
+    pub blend: editcore::BlendMode,
+    pub has_mask: bool,
+    /// 装配完成时该层位图的内容指纹（见 [`image_hash`]）。
+    pub hash: u64,
+}
+
+/// 补丁保存需要的映射。三份数组都与 `doc.layers` 一一对应（含 0 号位）。
+pub struct PatchPlan<'a> {
+    /// 该层来自源文件第几条记录；`None` = 合成出来的层（背景占位、样式影子层）。
+    pub record_of_layer: &'a [Option<u32>],
+    pub snapshots: &'a [Option<LayerSnapshot>],
+    /// 与 `doc.layers` 一一对应的层 id，用来确认层结构没变。
+    pub ids: &'a [u32],
+    /// 装载时源文件的记录名（按记录顺序）。保存时重新解析磁盘文件，名字对不上
+    /// 说明文件被外部改过，偏移不可信 → 回退。
+    pub record_names: &'a [String],
+}
+
+/// 位图内容指纹：按 8 字节字并行混算，真稿（几百 MB）也能在一百毫秒量级。
+pub fn image_hash(img: &image::RgbaImage) -> u64 {
+    let raw = img.as_raw();
+    let mut a = 0xcbf2_9ce4_8422_2325u64 ^ (raw.len() as u64);
+    let mut b = 0x9e37_79b9_7f4a_7c15u64;
+    let mut c = 0xff51_afd7_ed55_8ccdu64;
+    let mut d = 0xc4ce_b9fe_1a85_ec53u64;
+    let mut it = raw.chunks_exact(32);
+    for ch in it.by_ref() {
+        a = (a ^ u64::from_le_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]))
+            .wrapping_mul(0x100_0000_01b3);
+        b = (b ^ u64::from_le_bytes([ch[8], ch[9], ch[10], ch[11], ch[12], ch[13], ch[14], ch[15]]))
+            .rotate_left(23)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        c = (c ^ u64::from_le_bytes([ch[16], ch[17], ch[18], ch[19], ch[20], ch[21], ch[22], ch[23]]))
+            .rotate_left(41)
+            .wrapping_mul(0xff51_afd7_ed55_8ccd);
+        d = (d ^ u64::from_le_bytes([ch[24], ch[25], ch[26], ch[27], ch[28], ch[29], ch[30], ch[31]]))
+            .rotate_left(17)
+            .wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    }
+    for &byte in it.remainder() {
+        a = (a ^ byte as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    a ^ b.rotate_left(13) ^ c.rotate_left(29) ^ d.rotate_left(47)
+}
+
+/// 一条记录的写出去向。
+enum RecordOut {
+    /// 整条照抄（记录字节 + 通道数据都来自原文件）。
+    Copy,
+    /// 记录里改了几个定长字段，通道数据照抄。
+    Patched(Vec<u8>),
+    /// 完全重编码（像素/尺寸/名字/蒙版变了）。
+    Rebuilt(Vec<u8>, Vec<(i16, u16, Vec<u8>)>),
+}
+
+/// 字节级补丁保存：能保住原文件的样式块、调整层、文字描述符、画布外像素。
+///
+/// 返回 `Ok(None)` 表示「这份文档没法打补丁」（结构变了 / 层被挪到画布外 /
+/// 文件对不上），调用方照常整份重编码。返回 `Err` 只在真正写不出时发生。
+pub fn encode_psd_patched(
+    doc: &Document,
+    original: &[u8],
+    plan: PatchPlan<'_>,
+) -> Result<Option<Vec<u8>>, crate::DecodeError> {
+    let cw = doc.canvas.width;
+    let ch = doc.canvas.height;
+    if cw == 0 || ch == 0 {
+        return Ok(None);
+    }
+    let Some(info) = crate::psd_patch::parse(original) else {
+        return Ok(None);
+    };
+    if info.depth != 8 || info.mode != 3 || info.width != cw || info.height != ch {
+        return Ok(None);
+    }
+    // 结构没变才谈得上打补丁：层数、顺序、id 全部要对上。
+    if info.records.len() != plan.record_names.len() {
+        return Ok(None);
+    }
+    for (rec, want) in info.records.iter().zip(plan.record_names.iter()) {
+        if &rec.name != want {
+            return Ok(None);
+        }
+    }
+    if plan.ids.len() != doc.layers.len()
+        || plan.record_of_layer.len() != doc.layers.len()
+        || plan.snapshots.len() != doc.layers.len()
+    {
+        return Ok(None);
+    }
+    for (i, layer) in doc.layers.iter().enumerate() {
+        if plan.ids[i] != layer.id {
+            return Ok(None);
+        }
+    }
+    // 组结构/属性也必须没动：分组分隔记录是整条照抄的，改了组就写不回去。
+    if !group_signature_matches(doc, &info) {
+        return Ok(None);
+    }
+
+    let prepared = prepare_layers_indexed(doc)?;
+    let mut by_index: std::collections::HashMap<usize, PreparedLayer> = prepared.into_iter().collect();
+
+    // 记录 -> 文档层（反查）
+    let mut layer_of_record: std::collections::HashMap<u32, usize> = Default::default();
+    for (i, rec) in plan.record_of_layer.iter().enumerate() {
+        if let Some(r) = rec {
+            let r = *r;
+            if r as usize >= info.records.len() || layer_of_record.insert(r, i).is_some() {
+                return Ok(None); // 记录号越界或重复 → 这份映射不可信
+            }
+        }
+    }
+
+    let mut outs: Vec<RecordOut> = Vec::with_capacity(info.records.len());
+    for (ri, rec) in info.records.iter().enumerate() {
+        let Some(&li) = layer_of_record.get(&(ri as u32)) else {
+            // 没有对应文档层的记录：分组分隔、调整层、画布外被跳过的层 ——
+            // 原样搬回去，这正是「保住结构」的关键。
+            outs.push(RecordOut::Copy);
+            continue;
+        };
+        let Some(prep) = by_index.remove(&li) else {
+            // 文档层还在，但编码器认为「不写」（如完全在画布外）：不猜，回退。
+            return Ok(None);
+        };
+        let snap = plan.snapshots[li].as_ref().ok_or_else(|| {
+            crate::DecodeError::Psd("补丁保存缺少层快照".into())
+        })?;
+        let layer = &doc.layers[li];
+        let hash = image_hash(layer.img());
+        if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() && rec.name != prep.name {
+            println!(
+                "{{\"phase\":\"decode\",\"event\":\"patch-name-mismatch\",\"rec\":{ri},\
+                 \"rec_name\":\"{}\",\"doc_name\":\"{}\"}}",
+                rec.name.replace('"', "'"),
+                prep.name.replace('"', "'")
+            );
+        }
+
+        let size = (
+            (prep.right - prep.left).max(0) as u32,
+            (prep.bottom - prep.top).max(0) as u32,
+        );
+        let same_state = snap.name == layer.name
+            && snap.offset == (prep.left, prep.top)
+            && snap.size == size
+            && snap.opacity == prep.opacity
+            && snap.visible == prep.visible
+            && snap.clipping == prep.clipping
+            && snap.blend == prep.blend
+            && snap.has_mask == prep.mask.is_some();
+        if same_state && snap.hash == hash {
+            outs.push(RecordOut::Copy);
+            continue;
+        }
+        let rec_size = rec.size();
+        let can_patch = snap.hash == hash
+            && snap.name == layer.name
+            && snap.has_mask == prep.mask.is_some()
+            && (rec_size.0 == size.0 as i32 && rec_size.1 == size.1 as i32);
+        if !can_patch {
+            if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() {
+                println!(
+                    "{{\"phase\":\"decode\",\"event\":\"patch-rebuild\",\"rec\":{ri},\
+                     \"name\":\"{}\",\"hash_eq\":{},\"name_eq\":{},\"mask_eq\":{},\
+                     \"rec_wh\":[{},{}],\"doc_wh\":[{},{}],\
+                     \"snap_off\":{:?},\"doc_off\":[{},{}],\"op\":[{},{}],\
+                     \"vis\":[{},{}],\"clip\":[{},{}],\"blend_eq\":{}}}",
+                    rec.name.replace('"', "'"),
+                    snap.hash == hash,
+                    snap.name == layer.name,
+                    snap.has_mask == prep.mask.is_some(),
+                    rec_size.0, rec_size.1, size.0, size.1,
+                    snap.offset, prep.left, prep.top,
+                    snap.opacity, prep.opacity,
+                    snap.visible, prep.visible,
+                    snap.clipping, prep.clipping,
+                    snap.blend == prep.blend
+                );
+            }
+            let mut bytes = Vec::new();
+            write_layer_record(&mut bytes, &prep)?;
+            outs.push(RecordOut::Rebuilt(bytes, prep.channels));
+            continue;
+        }
+        // 只改定长字段：矩形 / 混合键 / 不透明度 / 剪贴 / 显隐。
+        let mut bytes = original[rec.span.clone()].to_vec();
+        let off = rec.head_offsets(original)
+            .ok_or_else(|| crate::DecodeError::Psd("记录头部偏移解析失败".into()))?;
+        let base = rec.span.start;
+        let rect_bytes: [u8; 16] = {
+            let mut b = [0u8; 16];
+            b[0..4].copy_from_slice(&prep.top.to_be_bytes());
+            b[4..8].copy_from_slice(&prep.left.to_be_bytes());
+            b[8..12].copy_from_slice(&prep.bottom.to_be_bytes());
+            b[12..16].copy_from_slice(&prep.right.to_be_bytes());
+            b
+        };
+        bytes[0..16].copy_from_slice(&rect_bytes);
+        bytes[off.blend - base..off.blend - base + 4]
+            .copy_from_slice(blend_key(prep.blend));
+        bytes[off.opacity - base] = prep.opacity;
+        bytes[off.clipping - base] = u8::from(prep.clipping);
+        bytes[off.flags - base] = if prep.visible { 8 } else { 8 | 2 };
+        outs.push(RecordOut::Patched(bytes));
+    }
+
+    // 还有没被任何记录认领的文档层（比如用户新建了一层，而结构校验通过了？
+    // 理论上判不出来，保险起见一律回退）。
+    if !by_index.is_empty() {
+        let _ = &by_index;
+        // 组样式影子层不落盘是正常情况，其余情况回退。
+        for (&li, _) in by_index.iter() {
+            if !doc.layers[li].synthetic {
+                return Ok(None);
+            }
+        }
+    }
+
+    Ok(Some(assemble_patched(doc, original, &info, &outs)?))
+}
+
+/// 组签名（名字 / 显隐 / 不透明度 / 混合 / 穿透）与原文件是否一致。
+///
+/// 分隔记录是整条照抄的，组属性一变就会写出旧值，所以这里宁可回退。
+/// 组在文件里是「组底边界 → 成员 → 文件夹行」，嵌套时顺序不固定，所以按
+/// 多重集合比（排序后逐项对照），不依赖位置。
+fn group_signature_matches(doc: &Document, info: &crate::psd_patch::PatchInfo) -> bool {
+    let mut file_rows: Vec<(String, bool, u8, [u8; 4])> = info
+        .records
+        .iter()
+        .filter(|r| r.divider && r.name != "</Layer group>")
+        .map(|r| (r.name.clone(), (r.flags & 2) == 0, r.opacity, r.blend))
+        .collect();
+    let mut doc_rows: Vec<(String, bool, u8, [u8; 4])> = doc
+        .groups
+        .iter()
+        .map(|g| {
+            (
+                g.name.clone(),
+                g.visible,
+                group_opacity_byte(g),
+                *group_blend_key(g),
+            )
+        })
+        .collect();
+    if file_rows.len() != doc_rows.len() {
+        return false;
+    }
+    file_rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    doc_rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    for (f, d) in file_rows.iter().zip(doc_rows.iter()) {
+        if f.0 != d.0 || f.1 != d.1 || f.2 != d.2 {
+            return false;
+        }
+        // 穿透组的记录字段是 `norm`、真正模式在 lsct 里，两种写法都算对。
+        if f.3 != d.3 && !(d.3 == *b"pass" && f.3 == *b"norm") {
+            return false;
+        }
+    }
+    true
+}
+
+fn group_opacity_byte(group: &editcore::LayerGroup) -> u8 {
+    (group.opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// 拼装：头 + 色彩模式 + 资源 + 重建的 Layer&Mask 段 + 合成图。
+fn assemble_patched(
+    doc: &Document,
+    original: &[u8],
+    info: &crate::psd_patch::PatchInfo,
+    outs: &[RecordOut],
+) -> Result<Vec<u8>, crate::DecodeError> {
+    let cw = doc.canvas.width;
+    let ch = doc.canvas.height;
+    let composite = doc.flatten_in_doc_space();
+    if composite.width() != cw || composite.height() != ch {
+        return Err(crate::DecodeError::Psd("合成图尺寸与画布不一致".into()));
+    }
+
+    let mut layer_info: Vec<u8> = Vec::new();
+    if outs.len() > i16::MAX as usize {
+        return Err(crate::DecodeError::Psd("图层数超过 PSD 上限 (32767)".into()));
+    }
+    push_i16(&mut layer_info, outs.len() as i16);
+    for (i, out) in outs.iter().enumerate() {
+        let rec = &info.records[i];
+        match out {
+            RecordOut::Copy => push_bytes(&mut layer_info, &original[rec.span.clone()]),
+            RecordOut::Patched(bytes) => push_bytes(&mut layer_info, bytes),
+            RecordOut::Rebuilt(bytes, _) => push_bytes(&mut layer_info, bytes),
+        }
+    }
+    // 通道数据：顺序与记录一致；照抄的原样搬，重建的用新编码。
+    for (i, out) in outs.iter().enumerate() {
+        let rec = &info.records[i];
+        match out {
+            RecordOut::Copy | RecordOut::Patched(_) => {
+                for (_, span) in &rec.channels {
+                    push_bytes(&mut layer_info, &original[span.clone()]);
+                }
+            }
+            RecordOut::Rebuilt(_, channels) => {
+                for (_, compression, data) in channels {
+                    push_u16(&mut layer_info, *compression);
+                    push_bytes(&mut layer_info, data);
+                }
+            }
+        }
+    }
+    if layer_info.len() % 2 == 1 {
+        push_u8(&mut layer_info, 0);
+    }
+
+    let mut out = Vec::with_capacity(original.len());
+    // 文件头：通道数改成 4（我们写 RGBA 合成图），其余照抄。
+    let mut header = info.header;
+    header[12..14].copy_from_slice(&4u16.to_be_bytes());
+    push_bytes(&mut out, &header);
+    // 色彩模式数据段照抄。
+    push_bytes(&mut out, &original[info.color_mode.clone()]);
+    // 图像资源：用我们自己的（ICC 已经按解码时的变换对齐过）。
+    push_image_resources(&mut out, doc);
+
+    let mut lm_body: Vec<u8> = Vec::with_capacity(layer_info.len() + 64);
+    push_u32(&mut lm_body, layer_info.len() as u32);
+    push_bytes(&mut lm_body, &layer_info);
+    // Global Layer Mask Info + 附加信息（图案、链接层、图层 id 等）照抄。
+    push_bytes(&mut lm_body, &original[info.tail.clone()]);
+    push_u32(&mut out, lm_body.len() as u32);
+    push_bytes(&mut out, &lm_body);
+
+    push_u16(&mut out, 0); // compression = RAW
+    push_planar(&mut out, &composite);
+    Ok(out)
 }
 
 #[cfg(test)]

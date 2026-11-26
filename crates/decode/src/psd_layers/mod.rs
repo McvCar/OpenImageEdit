@@ -90,6 +90,12 @@ pub struct PsdLayerData {
     /// `Layer::synthetic` 标记 —— 锁定不可编辑，保存时不写回（组样式由
     /// `LayerGroup::raw_style` 原始字节还原）。
     pub synthetic: bool,
+    /// 这一层来自源文件里的第几条图层记录（自底向上，0 起）。
+    ///
+    /// 字节级补丁保存靠它把文档层对回原文件的记录：没改动过的记录可以整条
+    /// 复制（样式块、调整参数、文字描述符都在里面）。合成出来的层（组样式
+    /// 影子层等）是 `None` —— 源文件里没有对应的记录。
+    pub record_index: Option<u32>,
 }
 
 /// 烘焙样式前的 alpha 平面（1 字节/像素，行优先）连同它自己的矩形。
@@ -185,6 +191,9 @@ pub struct PsdLayerSet {
     pub icc_profile: Option<Vec<u8>>,
     /// Total bytes held by the layer bitmaps, for the memory budget probes.
     pub bytes: usize,
+    /// 记录定位信息（字节级补丁保存用）。解析失败 / 非 8bit RGB / 降采样时
+    /// 为 `None` —— 那种情况只能整份重编码。
+    pub patch: Option<crate::psd_patch::PatchInfo>,
 }
 
 impl PsdLayerSet {
@@ -298,6 +307,16 @@ where
             // File-level notes go first: they explain why a layer may be empty.
             set.degraded.splice(0..0, file_notes);
             dedup(&mut set.degraded);
+            // 字节级补丁保存只对「8bit RGB 且未降采样」的稿子成立。
+            set.patch = crate::psd_patch::parse(bytes).filter(|p| {
+                p.depth == 8
+                    && p.mode == 3
+                    && p.width == width
+                    && p.height == height
+            });
+            if let Some(info) = set.patch.as_ref() {
+                remap_record_indices(&mut set.layers, info);
+            }
             Ok(set)
         }
         Ok(Err(msg)) => Err(DecodeError::Psd(msg)),
@@ -899,6 +918,9 @@ fn build_layers<F: FnMut(usize, usize)>(
             knockout,
             transparency_shapes: layer.transparency_shapes(),
             synthetic: false,
+            // `step` 是「自底向上」的序号 = 文件里第几条记录（组样式影子层
+            // 在后面插入，所以这里必须现在就记下来）。
+            record_index: Some(step as u32),
         });
         clips.push(layer.is_clipping_mask());
         progress(step + 1, total);
@@ -1026,7 +1048,41 @@ fn build_layers<F: FnMut(usize, usize)>(
         has_composite: true,
         icc_profile,
         bytes: total_bytes,
+        // 调用方拿到整份文件字节后再解析（build_layers 里没有 bytes）。
+        patch: None,
     })
+}
+
+/// 把「vendor 给的层序号」换成「文件里的第几条记录」。
+///
+/// `build_layers` 的 `step` 是**叶子序号**（vendored 解析器把分组分隔记录滤掉了），
+/// 而文件里分隔记录夹在叶子之间，两者从第一个组开始就差一。补丁保存必须用
+/// 真实记录号，所以这里做一次归并：按顺序推进游标，名字对上的就是同一条记录。
+/// 对不上的层退回 `None`（保存时重编码这一层，宁可丢它的样式也不能写错位置）。
+fn remap_record_indices(layers: &mut [PsdLayerData], info: &crate::psd_patch::PatchInfo) {
+    let leaf_records: Vec<usize> = info
+        .records
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| !r.divider)
+        .map(|(i, _)| i)
+        .collect();
+    let mut cursor = 0usize;
+    for layer in layers.iter_mut() {
+        if layer.record_index.is_none() {
+            continue;
+        }
+        let mut found = None;
+        for k in cursor..leaf_records.len() {
+            let r = leaf_records[k];
+            if info.records[r].name == layer.name {
+                found = Some(r);
+                cursor = k + 1;
+                break;
+            }
+        }
+        layer.record_index = found.map(|r| r as u32);
+    }
 }
 
 fn dedup(v: &mut Vec<String>) {

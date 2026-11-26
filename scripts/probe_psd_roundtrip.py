@@ -487,11 +487,13 @@ def phase_lossy():
     work = os.path.join(WORK_DIR, "lossy.psd")
     problems = []
 
-    # 1) 降级 PSD：警告拦住，原文件不动。
+    # 1) 降级 PSD + **结构改动**（删一层 → 字节级补丁打不了）：警告拦住，
+    #    原文件不动。注意：没改结构的降级稿现在走补丁保存，结构一点不丢，
+    #    所以不该再弹警告（见 1b）。
     shutil.copyfile(FIXTURE, work)
     before = sha(work)
-    guard = launch([work, "--probe-save"], '"event":"psd-install-ms"',
-                   timeout=45.0, settle=2.5)
+    guard = launch([work, "--script=select-layer:2;layers-delete", "--probe-save"],
+                   '"event":"psd-install-ms"', timeout=45.0, settle=2.5)
     if fatal(guard):
         problems.append("QML 加载报错")
     if "psd-lossy-save-warn" not in marks(guard):
@@ -505,7 +507,8 @@ def phase_lossy():
         bool(parse_events(guard, "saved")), sha(work) == before))
 
     # 2) 确认「仍然覆盖」：写回发生，且确认状态被记住。
-    accepted = launch([work, "--probe-save", "--probe-accept-lossy"],
+    accepted = launch([work, "--script=select-layer:2;layers-delete",
+                       "--probe-save", "--probe-accept-lossy"],
                       '"event":"saved"', timeout=45.0, settle=1.0)
     if fatal(accepted):
         problems.append("QML 加载报错（accept 轮）")
@@ -518,6 +521,19 @@ def phase_lossy():
     print("  accepted=%s saved=%s rewritten=%s" % (
         bool(parse_events(accepted, "psd-lossy-save-accepted")),
         bool(parse_events(accepted, "saved")), sha(work) != before))
+
+    # 1b) 降级稿但**只动属性**（不删层）：字节级补丁可用 → 直接保存不打扰。
+    prop = os.path.join(WORK_DIR, "lossy-prop.psd")
+    shutil.copyfile(FIXTURE, prop)
+    quiet = launch([prop, "--script=select-layer:2;toggle-visible-selected",
+                    "--probe-save"], '"event":"saved"', timeout=45.0, settle=1.0)
+    if "psd-lossy-save-warn" in marks(quiet):
+        problems.append("补丁可用的降级稿仍被覆盖警告拦住（应直接保存）")
+    if not parse_events(quiet, "saved"):
+        problems.append("补丁可用的降级稿没有保存成功")
+    print("  prop-only warn=%s saved=%s" % (
+        "psd-lossy-save-warn" in marks(quiet),
+        bool(parse_events(quiet, "saved"))))
 
     # 3) 干净 PSD（我们自己写出来的单层文件）：不得被打扰。
     plain = os.path.join(WORK_DIR, "clean.psd")

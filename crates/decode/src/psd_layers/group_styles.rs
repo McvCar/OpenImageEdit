@@ -158,6 +158,7 @@ pub(super) fn bake_group_style_layers(
                         knockout: editcore::Knockout::None,
                         transparency_shapes: true,
                         synthetic: true,
+                        record_index: None,
                     },
                 );
                 inserted += 1;
@@ -191,6 +192,7 @@ pub(super) fn bake_group_style_layers(
                         knockout: editcore::Knockout::None,
                         transparency_shapes: true,
                         synthetic: true,
+                        record_index: None,
                     },
                 );
                 inserted += 1;

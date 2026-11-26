@@ -378,6 +378,13 @@ pub mod qobject {
         #[qinvokable]
         fn psd_locked_hint(self: Pin<&mut Self>);
 
+        /// 覆盖保存是否还能保住原文件结构（字节级补丁可用）。
+        ///
+        /// 只有「增删过图层 / 改过组」才需要弹「会丢失结构」的确认框；
+        /// 单纯移动、改名、调不透明度都能整条记录照抄，不该打扰用户。
+        #[qinvokable]
+        fn psd_patch_viable(self: Pin<&mut Self>) -> bool;
+
         /// Drain the background save job: encoding runs off the UI thread
         /// (C5), only the atomic rename happens here.
         #[qinvokable]

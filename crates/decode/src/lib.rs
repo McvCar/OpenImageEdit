@@ -16,8 +16,13 @@ pub use psd_layers::{
 mod psd_pattern;
 mod psd_vector;
 
+pub mod psd_patch;
+
 mod psd_write;
-pub use psd_write::{encode_document, encode_psd};
+pub use psd_write::{
+    encode_document, encode_psd, encode_psd_patched, image_hash, placement, LayerSnapshot,
+    PatchPlan,
+};
 
 /// Format used when writing a document. `image::ImageFormat` has no PSD
 /// variant, so PSD needs its own arm; this is an explicit type (never an

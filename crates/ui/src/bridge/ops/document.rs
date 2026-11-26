@@ -273,12 +273,20 @@ impl qobject::Bridge {
                     } else {
                         session.doc.clone()
                     };
+                    // PSD 覆盖写回优先走字节级补丁：没改动的层整条照抄，
+                    // 样式块 / 调整层 / 文字描述符 / 画布外像素都留着。
+                    let patch = if matches!(format, SaveFormat::Psd) {
+                        session.psd_patch.clone()
+                    } else {
+                        None
+                    };
                     (
                         snapshot,
                         session.doc.edit_epoch,
                         session.id,
                         session.save_quality,
                         format,
+                        patch,
                     )
                 }
                 Err(err) => {
@@ -288,8 +296,8 @@ impl qobject::Bridge {
                 }
             }
         };
-        let (doc, epoch, session_id, quality, format) = prepared;
-        let rx = spawn_save_job(&doc, format, quality);
+        let (doc, epoch, session_id, quality, format, patch) = prepared;
+        let rx = spawn_save_job(&doc, format, quality, patch);
         *self.save_job.borrow_mut() = Some(SaveJob {
             path,
             format,
@@ -348,6 +356,7 @@ impl qobject::Bridge {
             return;
         };
         self.as_mut().set_saving(false);
+        let patched = msg.patched;
         if msg.is_psd {
             println!(
                 "{{\"phase\":\"ui\",\"event\":\"psd-encode-ms\",\"value\":{}}}",
@@ -433,6 +442,13 @@ impl qobject::Bridge {
                     "；已保留 {masks} 个图层蒙版、{clips} 个剪贴层"
                 ));
             }
+            // 说清楚这次是「原结构照抄」还是「整份重编码」——后者才可能丢
+            // 样式/调整层/文字（结构已经改过，无法逐条搬回）。
+            text.push_str(if patched {
+                "；原文件结构（样式/调整层/文字/组）按原字节保留"
+            } else {
+                "；结构已变更，按当前图层重新编码"
+            });
             self.as_mut().set_status(QString::from(text.as_str()));
         }
     }
@@ -752,6 +768,24 @@ impl qobject::Bridge {
         self.as_mut().set_status(QString::from(
             "图层仍在后台加载，编辑工具暂不可用（可点「跳过图层加载」立即编辑）",
         ));
+    }
+
+    /// 覆盖保存还能不能保住原文件结构（字节级补丁可用）。
+    ///
+    /// QML 在 Ctrl+S 前问一次：能打补丁就不弹「会丢失结构」的确认框 ——
+    /// 移动 / 改名 / 调不透明度这些改动都是整条记录照抄，结构一点没丢。
+    pub fn psd_patch_viable(self: Pin<&mut Self>) -> bool {
+        let guard = self.session.borrow();
+        let Some(session) = guard.as_ref() else {
+            return false;
+        };
+        if !session.psd_layered {
+            return false;
+        }
+        session
+            .psd_patch
+            .as_ref()
+            .is_some_and(|p| p.matches(&session.doc))
     }
 
     /// 保真 → 分层。已经解析过就直接把缓存的图层栈换回来（毫秒级、不重读
