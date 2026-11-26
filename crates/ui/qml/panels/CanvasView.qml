@@ -431,12 +431,16 @@ Flickable {
             // 编码；迟到的旧帧由 Qt 自己丢弃（request id 不匹配）。
             asynchronous: true
             fillMode: Image.Stretch
-            // 平滑只在"真的在缩放"时开（两张同规则，换台时不会突然变糊）。
-            // ★先恢复平滑（用户优先画质）：放大档落定帧 smooth，与 GPU 拖动
-            //   帧 nearest 不一致 → 150% 放手可能差 1-2px；待缩放根因定位后
-            //   再统一，别用「全局 nearest」牺牲静态查看画质。
-            smooth: Math.abs(implicitWidth - width * dpr) > 0.5
-                    || Math.abs(implicitHeight - height * dpr) > 0.5
+            // ★★必须与 GPU 三纹理（gpuStatic/gpuActive/gpuAbove）用**同一**
+            //   采样规则，否则放手瞬间边缘会重绘一下 —— 视频实证：29% fit
+            //   档 target==display（1:1）时 GPU 纹理 `implicitWidth >= width*dpr`
+            //   为 true → smooth，而这里旧条件 `abs(...)>0.5` 为 false →
+            //   nearest，两条路径对同一条半透明轮廓边（切出人物头发）抗锯齿
+            //   处理不同，放手切帧时边缘像素重绘，看起来像「缩放了一下」。
+            //   尺寸真值(1290×327)/内容/位置三帧全不变，纯采样差异。
+            //   统一为：纹理>=显示物理像素(缩小/1:1)才 smooth，放大才 nearest。
+            smooth: implicitWidth >= width * dpr - 0.5
+                    && implicitHeight >= height * dpr - 0.5
             onStatusChanged: previewImage.frameReady(previewA)
         }
 
@@ -449,8 +453,9 @@ Flickable {
             cache: false
             asynchronous: true
             fillMode: Image.Stretch
-            smooth: Math.abs(implicitWidth - width * dpr) > 0.5
-                    || Math.abs(implicitHeight - height * dpr) > 0.5
+            // ★同 previewA：与 GPU 拖动帧统一采样，消除放手边缘重绘。
+            smooth: implicitWidth >= width * dpr - 0.5
+                    && implicitHeight >= height * dpr - 0.5
             onStatusChanged: previewImage.frameReady(previewB)
         }
 
