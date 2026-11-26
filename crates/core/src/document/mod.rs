@@ -1473,6 +1473,17 @@ impl Document {
         let AdjustTarget::Layer(index) = target else {
             return self.erase_selection(selection);
         };
+        let (rect, before, after) = self.erase_patch_for_layer(index, selection)?;
+        self.commit_patch(target, rect, before, after)
+    }
+
+    /// `erase_selection_on` 的纯计算部分：算出目标层的补丁矩形与前后位图，
+    /// 不写历史。剪切为独立图层时要把它和 AddLayer 合成一条历史。
+    fn erase_patch_for_layer(
+        &self,
+        index: usize,
+        selection: &SelectionMask,
+    ) -> Result<(Rect, RgbaImage, RgbaImage), EditError> {
         let layer = self.layers.get(index).ok_or(EditError::LayerIndex(index))?;
         if layer.locked {
             return Err(EditError::LayerIndex(index));
@@ -1516,7 +1527,77 @@ impl Document {
                 }
             }
         }
-        self.commit_patch(target, rect, before, after)
+        Ok((rect, before, after))
+    }
+
+    /// 选区剪切为独立图层（Ctrl+拖动选区 / 剪刀）：
+    /// 「抠出新层」+「原位置挖空」必须是**一条**历史，否则撤销一次只
+    /// 恢复其中一半，用户看到的就是"撤销后不是原来的样子"。
+    pub fn cut_selection_to_new_layer(
+        &mut self,
+        target: AdjustTarget,
+        selection: &SelectionMask,
+    ) -> Result<usize, EditError> {
+        let mut layer = self.selection_layer_on(target, selection)?;
+        layer.name = self.next_layer_name();
+        let index = self.layers.len();
+        // 剪完即取消选区：这一下也要并进同一条历史，否则 Ctrl+Z 先恢复
+        // 选区、再按一次才还原图层（用户感知就是"撤销没回到原样"）。
+        let sel_from = self.selection.clone();
+        // 顺序很重要：先挖空、后插层。
+        // Batch 撤销是逆序执行——若先插层，撤销时 EraseBasePixels 的快照
+        // 会先把 layers 恢复成插入前（少一层），随后 AddLayer 的 revert
+        // 就 Index 越界。先挖空则撤销顺序恰好是「删新层 → 还原旧像素」。
+        let add = EditOp::AddLayer { layer, index };
+        let clear_sel = if sel_from.is_some() {
+            Some(EditOp::SetSelection {
+                from: sel_from,
+                to: None,
+            })
+        } else {
+            None
+        };
+        match target {
+            AdjustTarget::Base => {
+                let canvas_rect = Rect::new(0, 0, self.canvas.width, self.canvas.height);
+                let clipped = selection
+                    .bounds
+                    .intersect(canvas_rect)
+                    .ok_or(EditError::EmptySelection)?;
+                if clipped.is_empty() || selection.area() == 0 {
+                    return Err(EditError::EmptySelection);
+                }
+                let from = self.snapshot();
+                let mut ops = vec![
+                    EditOp::EraseBasePixels {
+                        from,
+                        selection: selection.clone(),
+                    },
+                    add,
+                ];
+                if let Some(op) = clear_sel {
+                    ops.push(op);
+                }
+                self.execute(EditOp::Batch(ops))?;
+            }
+            AdjustTarget::Layer(i) => {
+                let (rect, before, after) = self.erase_patch_for_layer(i, selection)?;
+                let mut ops = vec![
+                    EditOp::PixelPatch {
+                        target,
+                        rect,
+                        before,
+                        after,
+                    },
+                    add,
+                ];
+                if let Some(op) = clear_sel {
+                    ops.push(op);
+                }
+                self.execute(EditOp::Batch(ops))?;
+            }
+        }
+        Ok(index)
     }
 
 

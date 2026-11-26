@@ -262,6 +262,31 @@ mod tests {
     }
 
     #[test]
+    fn cut_selection_to_new_layer_is_one_history_step() {
+        let mut doc = Document::from_image(ramp(32, 24));
+        let sel = SelectionMask::rect(Rect::new(6, 4, 10, 8));
+        let before = doc.flatten();
+        let layers_before = doc.layers.len();
+        let depth = doc.history.undo.len();
+
+        let index = doc
+            .cut_selection_to_new_layer(AdjustTarget::Base, &sel)
+            .unwrap();
+        assert_eq!(doc.layers.len(), layers_before + 1);
+        assert_eq!(
+            doc.history.undo.len(),
+            depth + 1,
+            "抠出新层 + 原位置挖空必须合成一条历史"
+        );
+        assert_eq!(doc.layers[index].offset(), (6, 4));
+
+        // 一次撤销就要回到剪切前：层数、像素全部一致。
+        doc.undo().unwrap();
+        assert_eq!(doc.layers.len(), layers_before);
+        assert_eq!(doc.flatten(), before);
+    }
+
+    #[test]
     fn crop_and_rotate_drop_the_stale_selection() {
         let mut doc = Document::from_image(checker(32, 32));
         doc.set_selection(Some(SelectionState::new(SelectionMask::rect(Rect::new(

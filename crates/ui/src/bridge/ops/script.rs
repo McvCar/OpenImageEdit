@@ -1801,6 +1801,37 @@ impl qobject::Bridge {
                         "{{\"phase\":\"ui\",\"event\":\"layers-dump\",\"layers\":{json}}}"
                     );
                 }
+                // `state-hash:<tag>` —— 无副作用的状态指纹：图层 JSON + 分组 JSON
+                // + 合成像素。撤销/重做回归用它做比特级比较（同一进程内可比）。
+                other if other.starts_with("state-hash:") => {
+                    let tag = other.trim_start_matches("state-hash:").trim().to_string();
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    let mut ok = false;
+                    {
+                        let guard = self.session.borrow();
+                        if let Some(session) = guard.as_ref() {
+                            session.layers_json().hash(&mut hasher);
+                            session.groups_json().hash(&mut hasher);
+                            let flat = session.doc.flatten();
+                            flat.as_raw().hash(&mut hasher);
+                            let (w, h) = flat.dimensions();
+                            w.hash(&mut hasher);
+                            h.hash(&mut hasher);
+                            ok = true;
+                        }
+                    }
+                    if ok {
+                        println!(
+                            "{{\"phase\":\"ui\",\"event\":\"state-hash\",\"tag\":\"{tag}\",\"hash\":\"{:016x}\"}}",
+                            hasher.finish()
+                        );
+                    } else {
+                        println!(
+                            "{{\"phase\":\"ui\",\"event\":\"state-hash\",\"tag\":\"{tag}\",\"hash\":\"none\"}}"
+                        );
+                    }
+                }
                 // `layer-sel-dump` —— 多选集合（稳定 id + 下标 + 主选中层）。
                 // `layers-dump` 只看得到图层表，看不到「选了哪几行」。
                 // ★别叫 `sel-dump`：那个名字已经被「像素选区状态」占了。

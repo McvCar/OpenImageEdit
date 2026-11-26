@@ -310,7 +310,7 @@ impl qobject::Bridge {
             guard.as_mut().is_some_and(|session| {
                 session
                     .doc
-                    .set_group_collapsed_view(group_id as u32, collapsed)
+                    .set_group_collapsed(group_id as u32, collapsed)
                     .is_ok()
             })
         };

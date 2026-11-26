@@ -716,8 +716,35 @@ impl Document {
         })
     }
 
-    /// 折叠 / 展开是纯视图状态：不进撤销栈、不动像素版本（PS 也是这个语义）。
-    /// UI 侧另有 `groupViewEpoch` 负责刷新面板。
+    /// 用户点击折叠/展开：**记一条历史**。
+    ///
+    /// 早期把折叠也当纯视图态（见下面的 `_view` 版本），但那样 Ctrl+Z 会
+    /// 越过这次点击直接撤掉上一步（例如刚做的「编组」），组和折叠状态一起
+    /// 消失——用户看到的就是「撤销后不是原来的样子」。这里用 SetGroups
+    /// 快照记录，撤销能精确还原折叠状态。
+    ///
+    /// 程序自动展开祖先（选层定位/拖拽入组）仍走 `_view`，不污染历史。
+    pub fn set_group_collapsed(
+        &mut self,
+        gid: GroupId,
+        collapsed: bool,
+    ) -> Result<(), EditError> {
+        let Some(group) = self.find_group(gid) else {
+            return Err(EditError::GroupNotFound(gid));
+        };
+        if group.collapsed == collapsed {
+            return Ok(());
+        }
+        let from = self.groups.clone();
+        let mut to = from.clone();
+        if let Some(g) = to.iter_mut().find(|g| g.id == gid) {
+            g.collapsed = collapsed;
+        }
+        self.execute(EditOp::SetGroups { from, to })
+    }
+
+    /// 折叠 / 展开的**视图态**版本：不进撤销栈、不动像素版本。
+    /// 只给程序内部使用（自动展开祖先等）；用户点击走 `set_group_collapsed`。
     pub fn set_group_collapsed_view(
         &mut self,
         gid: GroupId,
@@ -1595,5 +1622,24 @@ mod group_tests {
         assert_eq!(doc.group_members(gid).len(), 0);
         assert_eq!(doc.delete_group(gid).unwrap(), 0);
         assert!(doc.find_group(gid).is_none());
+    }
+
+    #[test]
+    fn user_collapse_is_undoable_and_keeps_the_group() {
+        let mut doc = doc_with_layers(2);
+        let gid = doc.group_layers(&[1, 2], None).unwrap();
+        doc.set_group_collapsed(gid, true).unwrap();
+        assert!(doc.find_group(gid).unwrap().collapsed);
+
+        // 撤销只还原折叠状态；组本身必须还在（否则就是"撤回上一步编组"）。
+        doc.undo().unwrap();
+        assert!(
+            doc.find_group(gid).is_some(),
+            "撤销折叠不应把组一起撤掉"
+        );
+        assert!(!doc.find_group(gid).unwrap().collapsed);
+
+        doc.redo().unwrap();
+        assert!(doc.find_group(gid).unwrap().collapsed);
     }
 }

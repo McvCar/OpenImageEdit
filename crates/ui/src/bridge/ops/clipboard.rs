@@ -283,16 +283,13 @@ impl qobject::Bridge {
                         Some(target) if layer_locked(&session.doc, target) => {
                             Err("图层已锁定".into())
                         }
-                        Some(target) => match session.doc.extract_selection_on(target, &mask) {
+                        Some(target) => match session.doc.cut_selection_to_new_layer(target, &mask) {
                             Err(e) => Err(e.to_string()),
-                            Ok(index) => match session.doc.erase_selection_on(target, &mask) {
-                                Err(e) => Err(e.to_string()),
-                                Ok(()) => {
-                                    session.refit_if_needed(viewport);
-                                    session.dirty = true;
-                                    Ok(index)
-                                }
-                            },
+                            Ok(index) => {
+                                session.refit_if_needed(viewport);
+                                session.dirty = true;
+                                Ok(index)
+                            }
                         },
                     },
                 },
@@ -306,7 +303,10 @@ impl qobject::Bridge {
                 {
                     let mut guard = self.session.borrow_mut();
                     if let Some(s) = guard.as_mut() {
-                        s.clear_selection();
+                        // 选区的清空已经并进 core 的同一条历史（见
+                        // `cut_selection_to_new_layer`），这里只关快速蒙版，
+                        // 别再额外写一条 SetSelection 历史。
+                        s.quick_mask = false;
                     }
                 }
                 self.touch_selection();
