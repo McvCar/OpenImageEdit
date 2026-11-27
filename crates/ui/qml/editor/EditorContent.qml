@@ -3962,6 +3962,27 @@ Timer {
     onTriggered: bridge.mark("session-probe: " + bridge.transform_state())
 }
 
+// [临时埋点] --probe-geom：每 100ms 报选中框显示几何，定位放手缩放。
+Timer {
+    id: geomProbeTimer
+    interval: 100
+    repeat: true
+    running: Qt.application.arguments.indexOf("--probe-geom") !== -1
+    onTriggered: {
+        try {
+            const b = root.selLayerBox
+            const s = root.toDispScale()
+            bridge.mark("GEOM pw=" + String(view.previewImage.width)
+                        + " dpr=" + String(root.dpr)
+                        + " disp=" + String(s)
+                        + " zoom=" + String(bridge.zoom_percent)
+                        + " lbox=" + (b ? (String(b.x)+","+String(b.y)+","+String(b.w)+","+String(b.h)) : "null")
+                        + " boxpx=" + (b ? (String(Math.round(b.x*s))+","+String(Math.round(b.y*s))+","+String(Math.round(b.w*s))+","+String(Math.round(b.h*s))) : "null")
+                        + " glive=" + String(bridge.gpuLive))
+        } catch (e) { bridge.mark("GEOM ERR " + e) }
+    }
+}
+
 // Probe: --probe-rotate 选中最上面的图层（配合 --script=extract:… 造图层），
 // 显示画布旋转手柄；再加 --rotate-dialog 打开角度对话框。
 Timer {

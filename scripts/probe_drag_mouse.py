@@ -239,11 +239,13 @@ def run_case(pct: int, axis: str, keep: bool):
     log_path = os.path.join(tmp, "run.log")
     log = open(log_path, "w", encoding="utf-8")
     script = "select-layer:1" if FIT else "zoom:%d;select-layer:1" % pct
+    args = [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+            "--script-after-paint=" + script,
+            "--script-delay=900"]
+    if "--probe-geom" in sys.argv:
+        args.append("--probe-geom")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
-         "--script-after-paint=" + script,
-         "--script-delay=900"],
-        stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
+        args, stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
 
     still, during, after = [], [], []
     try:

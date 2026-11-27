@@ -158,10 +158,12 @@ def run(zoom, axis, keep):
     log = open(os.path.join(tmp, "run.log"), "w", encoding="utf-8")
     # 框选区切出（cut-sel 会选中新层），然后真鼠标拖它
     script = "zoom:%d;select-layer:1;sel-rect:250,200,550,420;cut-sel" % zoom
+    args = [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+            "--script-after-paint=" + script, "--script-delay=900"]
+    if "--probe-geom" in sys.argv:
+        args.append("--probe-geom")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
-         "--script-after-paint=" + script, "--script-delay=900"],
-        stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
+        args, stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
     still, during, after = [], [], []
     try:
         try:
