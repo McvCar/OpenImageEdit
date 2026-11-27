@@ -1175,6 +1175,8 @@ impl qobject::Bridge {
                         n.first().copied().unwrap_or(40.0),
                         n.get(1).copied().unwrap_or(30.0),
                     );
+                    // 第三参数 = disp_scale（探针 A/B 用，省略仍为 1.0）
+                    let dscale = n.get(2).copied().unwrap_or(1.0);
                     let ix = (*self.selected_layer()).max(0) as i32;
                     let center = {
                         let guard = self.session.borrow();
@@ -1187,10 +1189,10 @@ impl qobject::Bridge {
                     };
                     match center {
                         Some((cx, cy)) => {
-                            let began = self.as_mut().transform_begin(0, ix, cx, cy, 0, 1.0);
+                            let began = self.as_mut().transform_begin(0, ix, cx, cy, 0, dscale);
                             for i in 1..=5 {
                                 let t = i as f64 / 5.0;
-                                self.as_mut().transform_update(0, cx + dx * t, cy + dy * t, 0, 1.0);
+                                self.as_mut().transform_update(0, cx + dx * t, cy + dy * t, 0, dscale);
                             }
                             let landed = self.as_mut().transform_end(true, 0);
                             println!(

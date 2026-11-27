@@ -92,7 +92,7 @@ def run(mode, zoom, keep):
     if mode == "hold":
         drag = "gpu-hold:0,0,%.6f" % disp
     else:
-        drag = "gpu-gesture:0,0"
+        drag = "gpu-gesture:0,0,%.6f" % disp   # 同 disp，干净 A/B
     script = "zoom:%d;unlock-base;sel-ellipse:%d,%d,%d,%d;cut-sel;sel-none;%s" % (
         zoom, x0, y0, x1, y1, drag)
     proc = subprocess.Popen(
