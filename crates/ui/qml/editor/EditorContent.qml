@@ -3972,12 +3972,21 @@ Timer {
         try {
             const b = root.selLayerBox
             const s = root.toDispScale()
+            // boxpx 用「固定宽覆盖框」口径：floor 起点 + ceil(size*s)
+            // 恒定宽，与 render::preview_dst、SelectionViz::coverBox 完全
+            // 一致。宽不含 offset 小数，方向键左右横跳时整块刚性平移，
+            // 探针量到的框 == 内容 alpha bbox。
+            const E = 1e-6
+            const cbx = b ? Math.floor(b.x * s + E) : 0
+            const cby = b ? Math.floor(b.y * s + E) : 0
+            const cbw = b ? Math.max(1, Math.ceil(b.w * s)) : 0
+            const cbh = b ? Math.max(1, Math.ceil(b.h * s)) : 0
             bridge.mark("GEOM pw=" + String(view.previewImage.width)
                         + " dpr=" + String(root.dpr)
                         + " disp=" + String(s)
                         + " zoom=" + String(bridge.zoom_percent)
                         + " lbox=" + (b ? (String(b.x)+","+String(b.y)+","+String(b.w)+","+String(b.h)) : "null")
-                        + " boxpx=" + (b ? (String(Math.round(b.x*s))+","+String(Math.round(b.y*s))+","+String(Math.round(b.w*s))+","+String(Math.round(b.h*s))) : "null")
+                        + " boxpx=" + (b ? (String(cbx)+","+String(cby)+","+String(cbw)+","+String(cbh)) : "null")
                         + " glive=" + String(bridge.gpuLive))
         } catch (e) { bridge.mark("GEOM ERR " + e) }
     }

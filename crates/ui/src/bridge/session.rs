@@ -2480,8 +2480,53 @@ impl Session {
                     })
                     .unwrap_or((0, 0))
             };
-            self.gpu_rect.0 = snap_phys(dx as f64 * disp_scale, dpr);
-            self.gpu_rect.1 = snap_phys(dy as f64 * disp_scale, dpr);
+            // 整组烘焙纹理：一张纹理表达不了每层各自的落点取整（group 内不同
+            // offset 的 floor 差分可能是 0 或 1），维持原「相对位移取整」口径。
+            if self.gpu_batch {
+                self.gpu_rect.0 = snap_phys(dx as f64 * disp_scale, dpr);
+                self.gpu_rect.1 = snap_phys(dy as f64 * disp_scale, dpr);
+                return;
+            }
+            // ★★单层拖动/方向键帧的位移口径必须与 CPU 落定帧**逐像素一致**：
+            //   CPU 落定帧由 render::preview_dst 把活动层放在
+            //     floor(offset × sx)   （sx = target/canvas，纹理像素/图像像素）
+            //   纹理是在起手 offset 烘的，起手时活动层已在
+            //     floor(gpu_start_offset × sx)
+            //   两者之差是纹理像素位移；QML 把 target 纹理铺到 previewImage
+            //   （逻辑宽），换算因子 = display.width/target.width = disp_scale/sx。
+            //
+            //   旧写法 `snap_phys(dx × disp_scale, dpr)` = round(dx×disp×dpr)/dpr
+            //   是「相对位移取整」，与 CPU 的「绝对位置 floor」在分数缩放下
+            //   不等价：69% 下 offset 96→97，floor(96×.69)=floor(97×.69)=66
+            //   （落定位移 0），而 round(1×.69)=1（GPU 动 1px）—— 按键时图层
+            //   动一下、260ms 后落定帧弹回原位；某些 offset 下左右两个方向都
+            //   会触发（见 geom.rs::gpu_shift_matches_cpu_landing）。
+            //   sx 取烘焙时的 target/canvas（与 composer::prepare 同一口径）；
+            //   preview_target 有 canvas / 边缘 cap，不能直接用 disp_scale×dpr。
+            let canvas = self.doc.canvas;
+            let target = gpu_texture_target(
+                canvas,
+                display_from_scale(canvas, disp_scale, self.zoom, dpr),
+                dpr,
+            );
+            let (sx, sy) = (
+                if canvas.width > 0 {
+                    target.width as f64 / canvas.width as f64
+                } else {
+                    1.0
+                },
+                if canvas.height > 0 {
+                    target.height as f64 / canvas.height as f64
+                } else {
+                    1.0
+                },
+            );
+            let cur = (
+                self.gpu_start_offset.0 + dx,
+                self.gpu_start_offset.1 + dy,
+            );
+            self.gpu_rect.0 = gpu_landing_shift(cur.0, self.gpu_start_offset.0, sx, disp_scale);
+            self.gpu_rect.1 = gpu_landing_shift(cur.1, self.gpu_start_offset.1, sy, disp_scale);
             return;
         }
         if let Some(layer) = self.doc.layers.get(self.gpu_index) {

@@ -82,6 +82,34 @@ pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -
     Size::new(w, h)
 }
 
+/// 单层 GPU 拖动/方向键帧里，活动层纹理相对起手位置的 QML 逻辑位移。
+///
+/// ★必须与 CPU 落定帧 `render::PreviewComposer::preview_dst` 的落点口径
+///   **逐像素一致**，否则按键/拖动时图层动一下、260ms 后落定帧又弹回原位。
+///
+/// CPU 落定把活动层放在纹理像素 `floor(offset × sx)`（sx = target/canvas），
+/// 纹理在起手 offset 烘好（那时活动层已在 `floor(start × sx)`）。两者之差是
+/// 纹理像素位移；QML 把 target 纹理铺到 previewImage 逻辑宽，换算因子
+/// `display/target = disp_scale/sx`。
+///
+/// 旧的 `round(dx × disp_scale × dpr) / dpr`（相对位移取整）与这里的
+/// 「绝对位置 floor 差分」在分数缩放下不等价：69% 下 offset 96→97 时
+/// floor(96×.69)=floor(97×.69)=66（落定位移 0），round(1×.69)=1（动 1px）。
+pub(in crate::bridge) fn gpu_landing_shift(
+    cur: i32,
+    start: i32,
+    sx: f64,
+    disp_scale: f64,
+) -> f64 {
+    const EPS: f64 = 1e-6;
+    let tex_shift = (cur as f64 * sx + EPS).floor() - (start as f64 * sx + EPS).floor();
+    if sx > 0.0 {
+        tex_shift * (disp_scale / sx)
+    } else {
+        0.0
+    }
+}
+
 /// GPU 拖动三明治纹理的目标尺寸：按**画布分辨率**烘（与落定帧同一 target）。
 ///
 /// ★退回 canvas cap 的理由：按 `display × dpr` 烘（c44f41e）在高倍缩放下
@@ -213,6 +241,77 @@ mod gpu_texture_target_tests {
         let display = Size::new(15000, 10000);
         let t = gpu_texture_target(canvas, display, 1.0);
         assert_eq!(t, Size::new(8192, 5461));
+    }
+}
+
+#[cfg(test)]
+mod gpu_landing_shift_tests {
+    use crate::bridge::*;
+
+    // 与 render::preview_dst 同样的落点口径：floor(offset × sx)。
+    fn cpu_landing(offset: i32, sx: f64) -> f64 {
+        ((offset as f64 * sx) + 1e-6).floor()
+    }
+
+    #[test]
+    fn matches_cpu_landing_at_fractional_zoom() {
+        // ★核心回归：69% 下每一对相邻 offset，GPU 帧位移必须等于 CPU
+        //   落定帧的落点差。旧公式 round(dx×s)/dpr 在 offset=96→97 处给
+        //   +1 而落定给 0，方向键按一下 GPU 动、松手弹回 —— 用户视频现象。
+        let sx = 0.69f64;
+        let disp = 0.69f64; // dpr=1，无 cap：sx = disp×dpr
+        for start in 90..140 {
+            for dx in [1i32, -1, 2, -2] {
+                let cur = start + dx;
+                // GPU 逻辑位移 = (纹理像素 floor 差) × disp/sx；此处 disp==sx，
+                // 即等于纹理像素差 = CPU 落点差（逻辑==纹理像素，因 disp/sx=1）。
+                let gpu = gpu_landing_shift(cur, start, sx, disp);
+                let cpu = cpu_landing(cur, sx) - cpu_landing(start, sx);
+                assert!(
+                    (gpu - cpu).abs() < 1e-9,
+                    "start={start} dx={dx}: gpu={gpu} cpu={cpu} 不一致 → 放手弹回"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_single_side_snap_at_45pct() {
+        // 45% 复现视频：旧公式在 offset 横跳时「左边不动、右边多一像素」。
+        // 新公式左右边缘同步：位移就是 CPU 落点差，不存在单边伸缩。
+        let s = 0.45f64;
+        for start in 100..160 {
+            let right = gpu_landing_shift(start + 1, start, s, s);
+            let left = gpu_landing_shift(start - 1, start, s, s);
+            let cpu_r = cpu_landing(start + 1, s) - cpu_landing(start, s);
+            let cpu_l = cpu_landing(start - 1, s) - cpu_landing(start, s);
+            assert!((right - cpu_r).abs() < 1e-9 && (left - cpu_l).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn integer_scale_is_exact_identity() {
+        // 1:1 与整数倍：floor 差分 = offset 差，disp/sx=1/dpr，行为不变。
+        let sx = 1.0f64;
+        for start in 0..50 {
+            let shift = gpu_landing_shift(start + 3, start, sx, 1.0);
+            assert!((shift - 3.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn high_dpi_scales_landing_to_logical() {
+        // 150% 屏、69% 逻辑缩放：sx = 0.69×1.5，逻辑位移按 disp/sx 缩回。
+        let dpr = 1.5f64;
+        let disp = 0.69f64;
+        let sx = disp * dpr;
+        for start in 90..140 {
+            let cur = start + 1;
+            let gpu = gpu_landing_shift(cur, start, sx, disp);
+            let tex_shift = cpu_landing(cur, sx) - cpu_landing(start, sx);
+            assert!((gpu - tex_shift * (disp / sx)).abs() < 1e-9);
+            // 落点整数纹理像素 × disp/sx —— 与 QML 铺贴换算一致。
+        }
     }
 }
 

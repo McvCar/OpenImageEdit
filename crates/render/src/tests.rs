@@ -113,6 +113,100 @@ fn downscale_keeps_edge_on_exact_pixel() {
 }
 
 #[test]
+/// ★非整数缩放下，图层内容的真实预览几何必须按 round 定位/定尺寸，**不能**
+/// 用 floor/ceil 覆盖框 —— 否则内容整体放大 1%~3%、溢出按精确坐标画的
+/// 选中虚线框，且溢出量随 offset 小数变（拖动/方向键移动后跳变 = 用户报的
+/// 「放手后整体微微缩放、标签数字却不变」）。
+fn content_geometry_uses_round_not_cover_box() {
+    // 29% 档：sx=0.29，560×400 的层放在 (320,200)。
+    // start×sx = 92.8 → floor 92 / round 93；end = (320+560)×0.29 = 255.2
+    let (cw, ch, pad_l, pad_t) =
+        PreviewComposer::preview_content_size((320, 200), (560, 400), 0.29, 0.29);
+    // 真实宽 round(560×0.29)=round(162.4)=162，覆盖框宽 ceil(255.2)-floor(92.8)=256-92=164。
+    // 内容主体必须取 162 而非 164 —— 这就是「不被拉伸」的核心契约。
+    assert_eq!(cw, 162, "内容宽必须 round(size×sx)=162，不是覆盖框 164");
+    assert_eq!(ch, 116, "内容高必须 round(400×0.29)=116");
+    // ★主体起点与覆盖框起点同为 floor，pad 恒 0：这样主体不相对框跳动。
+    //   若这里随 offset 小数在 0/1 跳，就是「放手后整体缩放」的来源。
+    assert_eq!(pad_l, 0, "pad_l 必须恒 0（主体起点 = 覆盖框 floor 起点）");
+    assert_eq!(pad_t, 0, "pad_t 必须恒 0");
+    // 主体 + pad 必须落在覆盖框内（92+0+162=254 ≤ 256，右边 2px 克隆补）。
+    assert!(92 + pad_l + cw <= 256);
+
+    // pad 必须**与 offset 无关**恒为 0 —— 钉死「不跳变」契约。
+    for off in 320..340 {
+        let (_, _, pl, pt) =
+            PreviewComposer::preview_content_size((off, 200), (560, 400), 0.29, 0.29);
+        assert_eq!((pl, pt), (0, 0), "offset={} 时 pad 跳变了", off);
+    }
+
+    // 100% 档：sx=1，floor/ceil/round 全一致，pad=0，行为不变。
+    let (cw1, ch1, pl1, pt1) =
+        PreviewComposer::preview_content_size((100, 50), (60, 40), 1.0, 1.0);
+    assert_eq!((cw1, ch1, pl1, pt1), (60, 40, 0, 0));
+}
+
+#[test]
+/// ★20% 缩放下「图层渲染内容 alpha bbox」必须等于覆盖框口径
+///（floor 起点/ceil 终点），QML 的选中虚线框/手柄用同一口径画，才会
+/// 始终紧贴内容。之前框用 round 边界，内容用 floor/ceil 覆盖框，两者
+/// 差 0~2px 且差值随 offset 小数跳变（拖动/方向键移动一步就变）——
+/// 用户看到「内容超出虚线框 / 放手后整体微微缩放」。
+fn content_alpha_bbox_matches_cover_box_at_20pct() {
+    let mut doc = Document::from_image(image::RgbaImage::new(1200, 800));
+    let mut l = Layer::new("cutout", solid(560, 400, [220, 40, 40, 255]));
+    l.set_offset((101, 93)); // 20%: 101*0.2=20.2, 93*0.2=18.6 都带小数
+    doc.add_layer(l).unwrap();
+    let out = PreviewComposer::new().composite(&doc, Size::new(240, 160));
+
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0u32, 0u32);
+    for (x, y, p) in out.enumerate_pixels() {
+        if p.0[3] > 0 {
+            x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x); y1 = y1.max(y);
+        }
+    }
+    // 覆盖框 = QML layerCoverBox / GEOM boxpx 的口径（floor 起点 + 固定宽）。
+    let s = 0.2f64;
+    let (bx, by, bw, bh) = PreviewComposer::preview_dst((101, 93), (560, 400), s, s);
+    assert_eq!((x0 as i32, y0 as i32), (bx, by),
+               "内容起点必须等于覆盖框起点（QML 框同口径）");
+    assert_eq!((x1 as i32, y1 as i32), (bx + bw as i32 - 1, by + bh as i32 - 1),
+               "内容末像素必须填满到固定宽覆盖框终点-1（QML 框同口径）");
+}
+
+#[test]
+/// ★★用户视频精确复现：45% 缩放下选中图层反复按右/左键横跳（offset 在
+///   N 与 N+1 之间来回），旧公式 ceil(f+size*s) 让框宽随 f=frac(offset*s)
+///   在两个整数间跳，而起点 floor(offset*s) 恰好不变 → 只有右边缘伸缩
+///   1px（「右边多一个像素、左边完全不动」= 观感上的缩放）。
+///   修复后框宽恒定，左右边缘同步平移；这里逐 offset 钉死宽度不变。
+fn cover_box_width_is_constant_across_nudge_at_45pct() {
+    const S: f64 = 0.45;
+    let size = (560u32, 400u32);
+    let (_, _, w0, h0) = PreviewComposer::preview_dst((100, 50), size, S, S);
+    // 宽度只依赖 size×比例：ceil(size*s)+1，与 offset 小数无关。
+    assert_eq!(w0, (560.0 * S).ceil() as u32);
+    assert_eq!(h0, (400.0 * S).ceil() as u32);
+    // 整数倍比例不加余量：1:1 必须逐像素等于 flatten。
+    let (_, _, w1, h1) = PreviewComposer::preview_dst((100, 50), size, 1.0, 1.0);
+    assert_eq!((w1, h1), size);
+
+    // offset 在相邻整数间来回横跳（视频里 right/left 循环），覆盖框宽恒定。
+    for off in 100..140 {
+        let (_, _, w, h) = PreviewComposer::preview_dst((off, 50), size, S, S);
+        assert_eq!((w, h), (w0, h0), "offset={} 时覆盖框宽度跳变了", off);
+    }
+    // 左右边缘位移必须同步：相邻 offset 的左边缘移动量 == 右边缘移动量。
+    // 视频 bug 就是「左移 0、右移 1」才被看成缩放。宽度恒定时该式恒成立。
+    for off in 100..139 {
+        let (xa, _, wa, _) = PreviewComposer::preview_dst((off, 50), size, S, S);
+        let (xb, _, wb, _) = PreviewComposer::preview_dst((off + 1, 50), size, S, S);
+        assert_eq!(xb - xa, (xb + wb as i32) - (xa + wa as i32),
+                   "offset={}→{} 左右边缘位移不同步（单边伸缩）", off, off + 1);
+    }
+}
+
+#[test]
 fn fully_opaque_image_skips_premultiply_roundtrip() {
     // Opaque bitmaps must produce byte-identical results to the plain
     // area filter (no rounding drift from premultiply/unpremultiply).

@@ -1224,10 +1224,14 @@ impl qobject::Bridge {
                         }).unwrap_or(1.0)
                     };
                     let began = self.as_mut().nudge_begin(scale);
+                    let mut gpu_rect_last = String::from("{}");
                     for i in 1..=steps.max(1) {
                         let t = i as f64 / steps.max(1) as f64;
                         self.as_mut().nudge_step((dx as f64 * t).round() as i32,
                                                  (dy as f64 * t).round() as i32);
+                        // 落定前抓 GPU 帧位移：nudge_end 会 gpu_end 把 rect 归零，
+                        // 探针靠它验证快路径帧与 CPU 落定帧同位置（不弹回）。
+                        gpu_rect_last = self.gpu_rect_json().to_string();
                     }
                     self.as_mut().nudge_end();
                     let off = {
@@ -1239,8 +1243,9 @@ impl qobject::Bridge {
                     };
                     println!(
                         "{{\"phase\":\"ui\",\"event\":\"nudge-gesture\",\"began\":{began},\
-                         \"dx\":{dx},\"dy\":{dy},\"steps\":{steps},\"offset\":({},{})}}",
-                        off.0, off.1
+                         \"dx\":{dx},\"dy\":{dy},\"steps\":{steps},\"offset\":({},{}),\
+                         \"gpuRectBeforeEnd\":{}}}",
+                        off.0, off.1, gpu_rect_last
                     );
                 }
                 // `move-gesture:dx,dy[,mods]` —— 走完整的「移动」三件套

@@ -27,7 +27,9 @@ impl super::PreviewComposer {
             let mut out = RgbaImage::new(target.width, target.height);
             let (ox, oy, nw, nh) =
                 Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
-            let src = self.scaled_layer(0, &r.image, nw, nh);
+            let content =
+                Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
+            let src = self.scaled_layer(0, &r.image, nw, nh, content);
             let mask = self.masked_layer(0, bg, nw, nh);
             let mask_ref = mask.as_deref().map(|m| (&m[..], nw));
             Self::blend_layer(
@@ -150,7 +152,9 @@ impl super::PreviewComposer {
                 LayerContent::Raster(r) => {
                     let (ox, oy, nw, nh) =
                         Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
-                    let src = self.scaled_layer(li, &r.image, nw, nh);
+                    let content =
+                        Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
+                    let src = self.scaled_layer(li, &r.image, nw, nh, content);
                     let mask = self.masked_layer(li, layer, nw, nh);
                     let mask_ref = mask.as_deref().map(|m| (&m[..], nw));
                     // 内容之外的样式笔迹：这些像素按样式自己的混合模式混合。
@@ -214,28 +218,150 @@ impl super::PreviewComposer {
     /// 洞被完全盖住。两个相邻图层宁可重叠 <1 像素，也不该留缝。
     ///
     /// 1:1 与整数倍缩放下两端本来就落在整数上，行为完全不变。
-    fn preview_dst(offset: (i32, i32), size: (u32, u32), sx: f64, sy: f64) -> (i32, i32, u32, u32) {
+    pub(crate) fn preview_dst(offset: (i32, i32), size: (u32, u32), sx: f64, sy: f64) -> (i32, i32, u32, u32) {
+        // 覆盖框用「起点 floor、终点 ceil」向外取整 —— 盖住背景被挖洞后
+        // 降采样留下的分数 alpha 边缘（见 `pasted_layer_seals_erased_hole`）。
+        // ★但这个框只用来定**混合落点/盖洞范围**，绝不能拿它当 resize 目标
+        //   尺寸：框宽 ceil(end)-floor(start) 比真实 size×sx 大 0~2px，把整
+        //   幅图 resize 到它会让内容整体拉伸 1%~3%，且溢出按精确坐标画的
+        //   选中虚线框。真实内容尺寸由 `preview_content_size` (round) 给出，
+        //   `scaled_layer` 按真实尺寸缩放后再把边缘像素 pad 到覆盖框。
         const EPS: f64 = 1e-6;
         let x0 = (offset.0 as f64 * sx + EPS).floor();
         let y0 = (offset.1 as f64 * sy + EPS).floor();
-        let x1 = ((offset.0 as f64 + size.0 as f64) * sx - EPS).ceil();
-        let y1 = ((offset.1 as f64 + size.1 as f64) * sy - EPS).ceil();
-        let w = (x1 - x0).round().max(1.0) as u32;
-        let h = (y1 - y0).round().max(1.0) as u32;
+        // ★★覆盖框宽度必须**恒定**，只依赖 (size, 比例)，绝不能掺入 offset
+        //   的小数部分。旧写法 `ceil((offset+size)*s) - floor(offset*s)` =
+        //   `ceil(f + size*s)`（f = frac(offset*s)），f 随方向键左右横跳时
+        //   宽度在 N/N+1 间跳：起点 floor(offset*s) 恰好不变、只有右边缘
+        //   伸缩 1px —— 用户视频里「右边多一个像素、左边完全不动」的精确
+        //   成因。改成固定宽度后，左右边缘同步随 floor(offset*s) 平移：
+        //   offset 走到下一个整数显示像素时整块一起动，绝不单边呼吸。
+        //   宽度取 ceil(size*s) —— 恒定，只依赖 (size, 比例)，不掺入 f。
+        //   1:1/整数倍下 f=0，这与原公式相等，逐像素一致；分数倍下起点
+        //   floor(offset*s) 与固定宽一起构成刚性框，左右边缘同步平移。
+        //   盖洞靠 resize_padded 把内容克隆边缘补到框边界，不靠额外加宽。
+        let w = ((size.0 as f64 * sx).ceil() as i32).max(1) as u32;
+        let h = ((size.1 as f64 * sy).ceil() as i32).max(1) as u32;
         (x0 as i32, y0 as i32, w, h)
     }
 
+    /// 图层内容的真实预览几何：`(cw, ch, pad_l, pad_t)`。
+    ///
+    /// ★主体起点必须与覆盖框起点**同为 floor(offset×比例)**，`pad_l/pad_t`
+    ///   恒为 0。这是「拖动/方向键移动后整体微微缩放」的根治：
+    ///   若主体起点用 round 而框用 floor，差值 round-floor 会随 offset 小数
+    ///   在 0/1 间跳（每移动 1 文档像素就跳一次）→ 主体相对框抖动 1px =
+    ///   用户看到的「放手后缩放、标签数字却不变」。改用 floor 后主体起点
+    ///   与框起点恒等，pad 只落在右/下边（克隆边缘像素盖洞缝），主体不再
+    ///   相对框跳动。
+    ///   `cw/ch` = `round(size×比例)`，是内容真实尺寸（不拉伸）；数学上
+    ///   恒 ≤ 覆盖框宽（已穷举验证），差额由 `scaled_layer` 在右/下补边。
+    pub(crate) fn preview_content_size(
+        offset: (i32, i32),
+        size: (u32, u32),
+        sx: f64,
+        sy: f64,
+    ) -> (u32, u32, u32, u32) {
+        const EPS: f64 = 1e-6;
+        let fx = offset.0 as f64 * sx;
+        let fy = offset.1 as f64 * sy;
+        // 主体起点 = 覆盖框起点（floor），pad 恒 0 —— 与 QML layerCoverBox
+        // 的 floor 起点一致，主体不相对框跳动。
+        let x0 = (fx + EPS).floor() as i32;
+        let y0 = (fy + EPS).floor() as i32;
+        // 主体尺寸 = round(size×比例)，恒定不随 offset 跳（size 不变）。
+        let cw = (size.0 as f64 * sx).round().max(1.0) as u32;
+        let ch = (size.1 as f64 * sy).round().max(1.0) as u32;
+        (cw, ch, 0, 0)
+    }
+
     /// Cached preview-scaled copy of a layer bitmap, stored in slot `li`.
-    fn scaled_layer(&mut self, li: usize, img: &RgbaImage, nw: u32, nh: u32) -> Arc<RgbaImage> {
+    ///
+    /// `nw/nh` 是 `preview_dst` 的**覆盖框**（floor 起点 / ceil 终点，比真实
+    /// 尺寸大 0~2px，用来盖住背景被挖洞后降采样留下的分数 alpha 边）。
+    /// ★内容主体按 `img` 的真实预览尺寸 `round(size×sx)` 缩放，**不能**把整
+    ///   幅图 resize 到覆盖框 —— 那样内容会被拉伸最多 1%~3%，还溢出按精确
+    ///   坐标画的选中虚线框；拉伸比例随 offset 小数变（拖动/方向键移动就
+    ///   变），正是用户看到的「放手后整体微微缩放、标签数字却不变」。
+    ///   多出来的 0~2 行/列用**边缘像素复制**填满：视觉上是内容边缘延续，
+    ///   既盖住洞缝又不改变主体比例。
+    fn scaled_layer(
+        &mut self,
+        li: usize,
+        img: &RgbaImage,
+        nw: u32,
+        nh: u32,
+        content: (u32, u32, u32, u32),
+    ) -> Arc<RgbaImage> {
+        let (cw, ch, pad_l, pad_t) = content;
+        // pad 偏移（0/1）编码进缓存键高位：同一个 (nw,nh) 在不同 offset
+        // 小数部分下 pad 不同，不能共用缓存。
+        let kx = nw * 2 + pad_l;
+        let ky = nh * 2 + pad_t;
         let slot = self.layers.get(li).cloned().flatten();
-        if let Some(cached) = Self::cached_hit(&slot, nw, nh) {
+        if let Some(cached) = Self::cached_hit(&slot, kx, ky) {
             return cached;
         }
-        let scaled = Arc::new(resize_to(img, Size::new(nw, nh)));
+        let scaled = Arc::new(Self::resize_padded(img, cw, ch, nw, nh, pad_l, pad_t));
         if li < self.layers.len() {
-            self.layers[li] = Some((nw, nh, scaled.clone()));
+            self.layers[li] = Some((kx, ky, scaled.clone()));
         }
         scaled
+    }
+
+    /// 把 `img` 缩放到真实预览尺寸 `(cw,ch)`，放到覆盖框的 `(pad_l,pad_t)`，
+    /// 再把四周补到覆盖框 `(nw,nh)`。
+    /// 补边用最近的内容边缘像素（clone），alpha 一并复制 —— 对挖空洞的
+    /// 半透明边缘相当于把内容边界向外延 0~2px 盖住缝，主体不变形、不整体外扩。
+    fn resize_padded(
+        img: &RgbaImage,
+        cw: u32,
+        ch: u32,
+        nw: u32,
+        nh: u32,
+        pad_l: u32,
+        pad_t: u32,
+    ) -> RgbaImage {
+        // 兜底 clamp：主体 + pad 不得超过覆盖框。
+        let pad_l = pad_l.min(nw.saturating_sub(1));
+        let pad_t = pad_t.min(nh.saturating_sub(1));
+        let cw = cw.min(nw - pad_l).max(1);
+        let ch = ch.min(nh - pad_t).max(1);
+        let core = resize_to(img, Size::new(cw, ch));
+        if cw == nw && ch == nh && pad_l == 0 && pad_t == 0 {
+            return core;
+        }
+        let mut out = RgbaImage::new(nw, nh);
+        // 主体放在 (pad_l, pad_t)——真实边界 round 落点，贴合虚线框。
+        for y in 0..ch {
+            for x in 0..cw {
+                out.put_pixel(x + pad_l, y + pad_t, *core.get_pixel(x, y));
+            }
+            // 左右补边：克隆该行的内容边缘像素。
+            let edge_l = *core.get_pixel(0, y);
+            for x in 0..pad_l {
+                out.put_pixel(x, y + pad_t, edge_l);
+            }
+            let edge_r = *core.get_pixel(cw - 1, y);
+            for x in (pad_l + cw)..nw {
+                out.put_pixel(x, y + pad_t, edge_r);
+            }
+        }
+        // 上下补边：克隆主体首/末行（含已经补好的左右边）整行。
+        let top_row: Vec<_> = (0..nw).map(|x| *out.get_pixel(x, pad_t)).collect();
+        for y in 0..pad_t {
+            for x in 0..nw {
+                out.put_pixel(x, y, top_row[x as usize]);
+            }
+        }
+        let bot_y = pad_t + ch - 1;
+        let bot_row: Vec<_> = (0..nw).map(|x| *out.get_pixel(x, bot_y)).collect();
+        for y in (pad_t + ch)..nh {
+            for x in 0..nw {
+                out.put_pixel(x, y, bot_row[x as usize]);
+            }
+        }
+        out
     }
 
     /// Alpha-over blend of `src` at `(ox, oy)` into `out_buf`, applying
@@ -513,7 +639,9 @@ impl super::PreviewComposer {
             LayerContent::Raster(r) => {
                 let (ox, oy, nw, nh) =
                     Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
-                let src = self.scaled_layer(li, &r.image, nw, nh);
+                let content =
+                    Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
+                let src = self.scaled_layer(li, &r.image, nw, nh, content);
                 let mcov = self.masked_layer(li, layer, nw, nh);
                 (src, ox, oy, mcov)
             }

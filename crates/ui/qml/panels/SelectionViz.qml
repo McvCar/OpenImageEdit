@@ -23,6 +23,31 @@ Item {
     property bool liveFlipX: false
     property bool liveFlipY: false
 
+    // ★图层内容在预览里按「覆盖框」落地：起点 floor(start×比例)、终点
+    //   ceil(end×比例)（render 的 preview_dst，为盖住挖洞的分数 alpha）。
+    //   而 selLayerBox 是精确文档坐标。非整数缩放下两者差 0~2px，且差值随
+    //   offset 小数跳变（拖动/方向键移动一步就变）——用户看到「内容超出
+    //   虚线框 / 放手后整体微微缩放」。框改用同一口径，才始终紧贴内容。
+    //   dpr=1 时 preview 显示像素 == target 网格；高 DPI 时 s 已含 1/dpr，
+    //   floor/ceil 在显示像素上仍与内容一致（内容也按 target 落点再缩放显示）。
+    function coverBox(b, s) {
+        if (b === null || !(s > 0))
+            return null
+        const E = 1e-6
+        const x0 = Math.floor(b.x * s + E)
+        const y0 = Math.floor(b.y * s + E)
+        // ★宽/高必须**恒定**（只依赖 size×比例），与 render::preview_dst
+        //   完全同口径。旧写法 ceil((x+w)*s)-floor(x*s) = ceil(f+w*s)，
+        //   f=frac(x*s) 随方向键左右横跳 → 只有右边缘伸缩 1px（用户视频
+        //   「右边多一个像素、左边完全不动」）。固定宽度 ceil(size*s) 后
+        //   整块刚性平移；盖洞靠 render::resize_padded 克隆边缘补到框边界，
+        //   不靠加宽覆盖框（加宽会稀释蒙版采样分母、破坏 1:1 逐像素一致）。
+        const w = Math.max(1, Math.ceil(b.w * s))
+        const h = Math.max(1, Math.ceil(b.h * s))
+        return { x: x0, y: y0, w: w, h: h }
+    }
+    readonly property var layerCoverBox: coverBox(host.selLayerBox, host.toDispScale())
+
     function resizedSelBox(r, role, dx, dy) {
         let l = r.x, t = r.y
         let rr = r.x + r.width, bb = r.y + r.height
@@ -359,10 +384,10 @@ Item {
         y: previewImage.y
         width: previewImage.width
         height: previewImage.height
-        rx: host.selLayerBox !== null ? host.selLayerBox.x * host.toDispScale() : 0
-        ry: host.selLayerBox !== null ? host.selLayerBox.y * host.toDispScale() : 0
-        rw: host.selLayerBox !== null ? host.selLayerBox.w * host.toDispScale() : 0
-        rh: host.selLayerBox !== null ? host.selLayerBox.h * host.toDispScale() : 0
+        rx: layerCoverBox !== null ? layerCoverBox.x : 0
+        ry: layerCoverBox !== null ? layerCoverBox.y : 0
+        rw: layerCoverBox !== null ? layerCoverBox.w : 0
+        rh: layerCoverBox !== null ? layerCoverBox.h : 0
         dashColor: "#5b9dff99"
         dpr: host.dpr > 0 ? host.dpr : 1
         animated: false
@@ -392,13 +417,13 @@ Item {
         width: previewImage.width
         height: previewImage.height
         bx: host.scaleW > 0 ? host.scaleX
-                            : (host.selLayerBox !== null ? host.selLayerBox.x * host.toDispScale() : 0)
+                            : (layerCoverBox !== null ? layerCoverBox.x : 0)
         by: host.scaleW > 0 ? host.scaleY
-                            : (host.selLayerBox !== null ? host.selLayerBox.y * host.toDispScale() : 0)
+                            : (layerCoverBox !== null ? layerCoverBox.y : 0)
         bw: host.scaleW > 0 ? host.scaleW
-                            : (host.selLayerBox !== null ? host.selLayerBox.w * host.toDispScale() : 0)
+                            : (layerCoverBox !== null ? layerCoverBox.w : 0)
         bh: host.scaleW > 0 ? host.scaleH
-                            : (host.selLayerBox !== null ? host.selLayerBox.h * host.toDispScale() : 0)
+                            : (layerCoverBox !== null ? layerCoverBox.h : 0)
         moveEnabled: false
         pxScale: host.toDispScale()
         resizeFn: function(startRect, role, dx, dy, mods) {
@@ -437,10 +462,10 @@ Item {
         // rotateKnobHover 会卡在 true，光标就永远停在旋转图标上。
         onVisibleChanged: if (!visible) host.rotateKnobHover = false
         readonly property real s: host.toDispScale()
-        readonly property real bx: host.selLayerBox !== null ? host.selLayerBox.x * s : 0
-        readonly property real by: host.selLayerBox !== null ? host.selLayerBox.y * s : 0
-        readonly property real bw: host.selLayerBox !== null ? host.selLayerBox.w * s : 0
-        readonly property real bh: host.selLayerBox !== null ? host.selLayerBox.h * s : 0
+        readonly property real bx: layerCoverBox !== null ? layerCoverBox.x : 0
+        readonly property real by: layerCoverBox !== null ? layerCoverBox.y : 0
+        readonly property real bw: layerCoverBox !== null ? layerCoverBox.w : 0
+        readonly property real bh: layerCoverBox !== null ? layerCoverBox.h : 0
         // 旋柄**固定**挂在包围盒顶边中点，不跟着倾斜的内容走。
         // 之前试过让它贴着旋转后的顶边（中心 + 旋转后的 (0,-h/2)），结果
         // 转过之后旋柄会飘到斜边上、离手柄组越来越远，抓起来反而别扭；
