@@ -411,6 +411,59 @@ pub(in crate::bridge) enum PsdLayerMsg {
     },
 }
 
+/// 删除 `%TEMP%` 下本会话 id 的 `imageedit-gpu-*.bmp`，保留 `keep` 中的
+/// 当前批次文件。
+///
+/// GPU 三纹理每批起手写 3 个全尺寸 BMP（4K ~33MB/个）。文件名里的 sid 是
+/// 进程内 `SESSION_SEQ`，每个新进程都从 0 重排 —— 不清理的话历次实例留下
+/// 的同名前缀文件无限堆积（实测 1938 个 / 8.9GB）。批次 tag 也不连续
+/// （预览帧共用 render_count，GPU 批次 tag 是 3/6/9…），所以按 id 全清
+/// 而不是猜 tag。写新文件成功后调用并保留当前 3 个，旧 URL 即将被替换。
+fn clean_gpu_temp(id: u32, keep: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let prefix = format!("imageedit-gpu-{id}-");
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix)
+            && name.ends_with(".bmp")
+            && !keep.iter().any(|k| k.file_name().map(|n| n.to_string_lossy() == name).unwrap_or(false))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// 会话首帧时清掉**上一次进程**用同一个 sid 残留的旧预览 BMP。
+/// 预览环形清理按 `render_count - keep` 删，sid 复用后旧的高编号文件
+/// （如 preview-0-42）永远落在当前 count 之前，删不到 → 历史残留堆积。
+fn clean_stale_preview_temp(id: u32) {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let prefix = format!("imageedit-preview-{id}-");
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && name.ends_with(".bmp") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// 合成器输出的预乘 alpha → straight。全不透明时预乘 == 直通，直接把
+/// 原缓冲还回去（省掉 `straighten_texture` 的一整份 clone，4K 33MB）；
+/// 有半透明像素（GPU static/above 常在透明底合成）才走转换。
+fn straighten_owned(img: RgbaImage) -> RgbaImage {
+    if render::needs_straighten(&img) {
+        render::straighten_texture(&img)
+    } else {
+        img
+    }
+}
+
 /// C6: the stage-2 worker owns every full-resolution layer bitmap, so it
 /// renders the panel thumbnails there. The UI thread never calls
 /// `imageops::thumbnail` on a 12MP layer while the window is being laid out.
@@ -1314,9 +1367,15 @@ impl Session {
         // in a new window" flow all need an absolute one. `absolute` keeps the
         // normal form (no \\?\ prefix, unlike canonicalize).
         let source = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let session_id = SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+        // ★sid 每个进程都从 0 重排：上次的临时 BMP 文件名前缀与本进程一样，
+        //   环形清理按 render_count 差删不到它们（旧编号 > 当前 count）。
+        //   会话创建时一次性清掉同 sid 的历史残留，避免无限堆积。
+        clean_gpu_temp(session_id, &[]);
+        clean_stale_preview_temp(session_id);
         (
             Self {
-                id: SESSION_SEQ.fetch_add(1, Ordering::Relaxed),
+                id: session_id,
                 doc,
                 source: Some(source),
                 zoom,
@@ -1677,7 +1736,14 @@ impl Session {
         //   BMP，半透明层突然变暗/变淡 —— 用户看到的「放手瞬间图层变透明」。
         //   这里在**落盘前**统一做直通转换，不改内存里的 `image`（直方图 /
         //   quick-mask / 合成口径全部保持原样），只修 QML 看到的那一帧。
-        let bytes = encode(&render::straighten_texture(&image), Format::Bmp, 90)
+        // ★全不透明图（普通 JPEG/PNG）预乘 == 直通，straighten_texture 只会
+        //   白 clone 一整份预览缓冲（100% 档 4K 图就是 33MB）。直接编码原图。
+        let straight = if render::needs_straighten(&image) {
+            std::borrow::Cow::Owned(render::straighten_texture(&image))
+        } else {
+            std::borrow::Cow::Borrowed(&image)
+        };
+        let bytes = encode(&straight, Format::Bmp, 90)
             .map_err(|e| e.to_string())?;
         let encode_ms = prof_t0.elapsed().as_millis();
         self.render_count = self.render_count.wrapping_add(1);
@@ -2154,7 +2220,7 @@ impl Session {
                 }
             }
             // 合成器输出是预乘 alpha，BMP → QML Image 按 straight 解释。
-            let img = render::straighten_texture(&img);
+            let img = straighten_owned(img);
             let (w, h) = (img.width(), img.height());
             (img, w, h)
         };
@@ -2174,7 +2240,7 @@ impl Session {
         for &i in &flipped_below {
             self.doc.layers[i].visible = true;
         }
-        let static_img = render::straighten_texture(&static_img);
+        let static_img = straighten_owned(static_img);
 
         // ★above 纹理必须**排除活动层自身**：只隐藏 [..index] 会把活动层
         // 原位置烘进上层纹理 —— 拖动时出现「两个图层」（移动中的活动层 +
@@ -2193,7 +2259,7 @@ impl Session {
         for &i in &flipped_above {
             self.doc.layers[i].visible = true;
         }
-        let above_img = render::straighten_texture(&above_img);
+        let above_img = straighten_owned(above_img);
 
         let (Ok(bytes_s), Ok(bytes_a), Ok(bytes_o)) = (
             encode(&static_img, Format::Bmp, 90),
@@ -2213,6 +2279,9 @@ impl Session {
         {
             return false;
         }
+        // ★新批次已落盘，删掉本会话其余旧 GPU 纹理（保留当前 3 个）。
+        //   tag 不连续（预览帧共用 render_count），所以按 id 全清而非猜 tag。
+        clean_gpu_temp(self.id, &[ps.clone(), pa.clone(), po.clone()]);
         self.gpu_static_url = file_url(&ps);
         self.gpu_active_url = file_url(&pa);
         self.gpu_above_url = file_url(&po);
@@ -2366,7 +2435,7 @@ impl Session {
         for &i in &hidden_outside {
             self.doc.layers[i].visible = true;
         }
-        let full = render::straighten_texture(&full);
+        let full = straighten_owned(full);
 
         // static = 整组之下的栈（隐藏 [lo..]），above = 整组之上的栈（隐藏 [..=hi]）。
         let flipped_below: Vec<usize> = self.doc.layers[lo..]
@@ -2382,7 +2451,7 @@ impl Session {
         for &i in &flipped_below {
             self.doc.layers[i].visible = true;
         }
-        let static_img = render::straighten_texture(&static_img);
+        let static_img = straighten_owned(static_img);
 
         let flipped_above: Vec<usize> = self.doc.layers[..=hi]
             .iter_mut()
@@ -2397,7 +2466,7 @@ impl Session {
         for &i in &flipped_above {
             self.doc.layers[i].visible = true;
         }
-        let above_img = render::straighten_texture(&above_img);
+        let above_img = straighten_owned(above_img);
 
         let (Ok(bytes_s), Ok(bytes_a), Ok(bytes_o)) = (
             encode(&static_img, Format::Bmp, 90),
@@ -2417,6 +2486,9 @@ impl Session {
         {
             return false;
         }
+        // ★新批次已落盘，删掉本会话其余旧 GPU 纹理（保留当前 3 个）。
+        //   tag 不连续（预览帧共用 render_count），所以按 id 全清而非猜 tag。
+        clean_gpu_temp(self.id, &[ps.clone(), pa.clone(), po.clone()]);
         self.gpu_static_url = file_url(&ps);
         self.gpu_active_url = file_url(&pa);
         self.gpu_above_url = file_url(&po);

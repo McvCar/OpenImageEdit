@@ -318,6 +318,13 @@ fn has_transparent_pixel(image: &RgbaImage) -> bool {
     image.as_raw().chunks_exact(4).any(|px| px[3] != 255)
 }
 
+/// Public probe for callers that want to skip `straighten_texture` entirely
+/// when the bitmap is fully opaque (普通 JPEG/PNG 打开后就是这种情况).
+/// 全不透明时预乘 == 直通，`straighten_texture` 只会白 clone 一整份缓冲。
+pub fn needs_straighten(image: &RgbaImage) -> bool {
+    has_transparent_pixel(image)
+}
+
 /// Straight alpha -> premultiplied alpha (in a fresh buffer).
 fn premultiply(image: &RgbaImage) -> RgbaImage {
     let mut out = image.clone();
