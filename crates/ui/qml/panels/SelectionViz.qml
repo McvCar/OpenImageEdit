@@ -6,7 +6,17 @@ Item {
     required property var host
     required property var bridge
     required property var previewImage
+    required property var view
     z: 8
+    // ★覆盖层 Canvas 的 viewport 裁切：后备纹理固定为可视区尺寸，不再按
+    //   全幅图像×zoom² 分配（400% 时单个全幅 Canvas 就 507MB，7 个 ~3.5GB）。
+    //   Canvas item 落在 view.contentX/Y（Flickable 的 content 坐标系），
+    //   绘制代码仍是「全幅 item 局部坐标」，用 ctx.translate(-vizOrigin) 挪进来。
+    //   previewImage.x/y 已是 content 坐标，view.contentX/Y 是当前滚动偏移。
+    readonly property real vizOriginX: previewImage.x - (view ? view.contentX : 0)
+    readonly property real vizOriginY: previewImage.y - (view ? view.contentY : 0)
+    readonly property real vizW: view ? view.width : previewImage.width
+    readonly property real vizH: view ? view.height : previewImage.height
     // 暴露给 EditorContent：canvasCursor 读手柄几何算光标。
     readonly property alias layerHandles: layerHandles
     readonly property alias selHandles: selHandles
@@ -73,14 +83,13 @@ Item {
         visible: host.selExists && !selectionViz.resizingSel
         // 画布比预览图大 1px：轮廓正好落在图像边缘时（全选 / 贴边选区），
         // 1px 描边有一半在 x=0 外被裁掉，左边那一条会"看不见"。
-        // ★宽高与位置必须取整：Canvas 的后备纹理按 item 尺寸开，宽高是
-        //   小数（600×400 在 64% 下 previewImage.width = 387.3）时纹理被
-        //   非整数拉伸，画得再准的 1px 线也会被重采样摊成 3~4 行半透明，
-        //   看着像"图像边缘有条缝"。
-        x: Math.round(previewImage.x) - 1
-        y: Math.round(previewImage.y) - 1
-        width: Math.round(previewImage.width) + 2
-        height: Math.round(previewImage.height) + 2
+        // ★viewport 裁切：后备纹理固定为可视区尺寸（高倍缩放下不再随 zoom²
+        //   爆炸）。item 落在 contentX/Y，绘制时用 translate 把原「全幅 item
+        //   局部坐标」挪进来；原 item 原点 = round(previewImage.x)-1。
+        x: view ? view.contentX : Math.round(previewImage.x) - 1
+        y: view ? view.contentY : Math.round(previewImage.y) - 1
+        width: selectionViz.vizW + 2
+        height: selectionViz.vizH + 2
         // 蚂蚁线要在静止场景里持续流动，必须用 Immediate + Image
         //（Cooperative 策略会把单次 requestPaint 丢掉）。
         renderStrategy: Canvas.Immediate
@@ -141,6 +150,13 @@ Item {
             try {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                // viewport 裁切补偿：把原「全幅 item 局部坐标」挪到当前
+                // 可视区。原 item 原点 = round(previewImage.x)-1，新 item
+                // 原点 = contentX → 平移量 = round(vizOriginX)-1。取整避免
+                // 半像素采样（1px 描边对齐口径不变）。
+                if (view && (selectionViz.vizOriginX !== 0 || selectionViz.vizOriginY !== 0))
+                    ctx.translate(Math.round(selectionViz.vizOriginX) - 1,
+                                  Math.round(selectionViz.vizOriginY) - 1)
                 if (!host.selExists || rings.length === 0)
                     return
                 const s = host.toDispScale()
@@ -199,10 +215,12 @@ Item {
         id: selResizeViz
         visible: selectionViz.resizingSel
         z: 7
-        x: previewImage.x
-        y: previewImage.y
-        width: previewImage.width
-        height: previewImage.height
+        x: view ? view.contentX : previewImage.x
+        y: view ? view.contentY : previewImage.y
+        width: selectionViz.vizW
+        height: selectionViz.vizH
+        paintOffsetX: view ? Math.round(selectionViz.vizOriginX) : 0
+        paintOffsetY: view ? Math.round(selectionViz.vizOriginY) : 0
         rx: selectionViz.liveSelBox.x
         ry: selectionViz.liveSelBox.y
         rw: selectionViz.liveSelBox.width
@@ -380,10 +398,12 @@ Item {
         id: layerBoxViz
         visible: host.selLayer !== null && host.scaleW === 0 && host.moveMode
         z: 6
-        x: previewImage.x
-        y: previewImage.y
-        width: previewImage.width
-        height: previewImage.height
+        x: view ? view.contentX : previewImage.x
+        y: view ? view.contentY : previewImage.y
+        width: selectionViz.vizW
+        height: selectionViz.vizH
+        paintOffsetX: view ? Math.round(selectionViz.vizOriginX) : 0
+        paintOffsetY: view ? Math.round(selectionViz.vizOriginY) : 0
         rx: layerCoverBox !== null ? layerCoverBox.x : 0
         ry: layerCoverBox !== null ? layerCoverBox.y : 0
         rw: layerCoverBox !== null ? layerCoverBox.w : 0

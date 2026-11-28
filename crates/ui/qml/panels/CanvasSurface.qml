@@ -8,6 +8,13 @@ Item {
     required property var bridge
     required property var view
     required property var previewImage
+    // ★覆盖层 Canvas 的 viewport 裁切基准（避免全幅纹理随 zoom² 爆炸）：
+    //   Canvas item 固定为可视区尺寸、落在 view.contentX/Y；绘制代码仍是
+    //   「原 canvasSurface 全幅 item 局部坐标」，用 translate 挪进来。
+    //   canvasSurface 原点 = previewImage.x - pad（见根 x/y），故平移量
+    //   = (previewImage.x - pad) - contentX。
+    readonly property real vizOriginX: previewImage.x - view.pad - view.contentX
+    readonly property real vizOriginY: previewImage.y - view.pad - view.contentY
     // 暴露给 EditorContent：光标/探针/选区/缩放/文字编辑等外部交互逻辑
     // 仍留在 EditorContent，通过 instance.alias 访问这些内部 id。
     readonly property alias selDragMouse: selDragMouse
@@ -853,7 +860,11 @@ Item {
     // 场景静止时单次 requestPaint 会被丢掉，预览冻结在早期帧。
     Canvas {
         id: selPreview
-        anchors.fill: parent
+        // ★viewport 裁切：后备纹理固定可视区尺寸，不随 zoom² 增长。
+        x: -canvasSurface.vizOriginX
+        y: -canvasSurface.vizOriginY
+        width: view.width
+        height: view.height
         visible: selDragMouse.dragging || selPolyActive
         z: 6
         renderStrategy: Canvas.Immediate
@@ -878,6 +889,9 @@ Item {
             try {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                // viewport 裁切补偿，绘制坐标仍是原全幅 canvasSurface 局部。
+                ctx.translate(Math.round(canvasSurface.vizOriginX),
+                              Math.round(canvasSurface.vizOriginY))
                 paintImpl(ctx)
             } catch (e) {
                 bridge.mark("SELPAINT-ERR " + e)
@@ -1306,7 +1320,11 @@ Item {
 
     Canvas {
         id: markPreview
-        anchors.fill: parent
+        // ★viewport 裁切：后备纹理固定可视区尺寸。
+        x: -canvasSurface.vizOriginX
+        y: -canvasSurface.vizOriginY
+        width: view.width
+        height: view.height
         visible: markMa.mode === 1
         // Immediate + Image：requestPaint 时在调用线程同步重绘。
         // 默认 Cooperative 策略会在场景静止时丢弃单次重绘请求
@@ -1318,6 +1336,8 @@ Item {
             try {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                ctx.translate(Math.round(canvasSurface.vizOriginX),
+                              Math.round(canvasSurface.vizOriginY))
                 if (markMa.mode !== 1)
                     return
                 paintImpl(ctx)
@@ -1427,13 +1447,15 @@ Item {
         id: markSelViz
         visible: bridge.selected_mark >= 0
                  && markMa.mode === 0
-        // canvasSurface 坐标：画布原点 = (pad, pad)。不能用
-        // previewImage.x/y（那是 Flickable 内容坐标，图片居中时
-        // ≠ pad，选中框会整体漂移）。
-        x: view.pad
-        y: view.pad
-        width: previewImage.width
-        height: previewImage.height
+        // ★viewport 裁切：item 固定可视区尺寸、落在 contentX/Y。绘制坐标
+        //   （rx/ry，canvasSurface 局部、画布原点在 pad）保持不变，用
+        //   paintOffset 补偿到裁切后的 item 里。
+        x: -canvasSurface.vizOriginX
+        y: -canvasSurface.vizOriginY
+        width: view.width
+        height: view.height
+        paintOffsetX: Math.round(canvasSurface.vizOriginX) + view.pad
+        paintOffsetY: Math.round(canvasSurface.vizOriginY) + view.pad
         rx: box ? box[0] : 0
         ry: box ? box[1] : 0
         rw: box ? box[2] : 0
@@ -1601,7 +1623,11 @@ Item {
     // 浅色照片上看得出边界，深色照片上也不会糊成一片。
     Canvas {
         id: patchViz
-        anchors.fill: parent
+        // ★viewport 裁切：后备纹理固定可视区尺寸。
+        x: -canvasSurface.vizOriginX
+        y: -canvasSurface.vizOriginY
+        width: view.width
+        height: view.height
         z: 500
         visible: host.paintTool === "patch"
                  && (patchDrawing || patchRegion.length >= 3)
@@ -1626,6 +1652,8 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
+            ctx.translate(Math.round(canvasSurface.vizOriginX),
+                          Math.round(canvasSurface.vizOriginY))
             const s = Math.max(host.toDispScale(), 0.0001)
             const pts = patchDrawing ? patchPts : patchRegion
             if (!pts || pts.length < 2)

@@ -741,6 +741,7 @@ SelectionViz {
     host: view.host
     bridge: view.bridge
     previewImage: previewImage
+    view: view
 }
 
 

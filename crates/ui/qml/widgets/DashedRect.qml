@@ -18,6 +18,14 @@ Canvas {
     // 屏幕 devicePixelRatio（OS 缩放）。1 逻辑像素在 125% 屏上是 1.25
     // 设备像素，线宽得取 1/dpr 才是一根实心线；不传就是 100% 缩放。
     property real dpr: 1
+    // ★viewport 裁切偏移：item 尺寸固定为可视区（避免高倍缩放下
+    //   Canvas.Image 后备纹理按全幅图像×zoom² 分配、3.8GB 内存爆炸），
+    //   rx/ry 仍是「原全幅 item 的局部坐标」。绘制时 translate 这个量把
+    //   原坐标挪到裁切后的 item 里。默认 0 = 老行为，其他调用方不受影响。
+    property real paintOffsetX: 0
+    property real paintOffsetY: 0
+    onPaintOffsetXChanged: requestPaint()
+    onPaintOffsetYChanged: requestPaint()
     // 蚂蚁线相位。图层框是静态的（animated: false），选区预览框仍然流动。
     property real dashPhase: 0
     property bool animated: true
@@ -31,6 +39,9 @@ Canvas {
     onPaint: {
         var ctx = getContext("2d")
         ctx.clearRect(0, 0, width, height)
+        // 把原全幅坐标系的 rx/ry 挪到裁切后的 viewport item 里。
+        if (paintOffsetX !== 0 || paintOffsetY !== 0)
+            ctx.translate(paintOffsetX, paintOffsetY)
         ctx.strokeStyle = String(dashColor)
         // ★线宽是 1 设备像素、并且描边落在**像素中心**（整数 + 0.5/dpr）。
         //   以前是 lineWidth 1.5 画在 rx+0.75 —— 描边正好骑在像素边界上，
