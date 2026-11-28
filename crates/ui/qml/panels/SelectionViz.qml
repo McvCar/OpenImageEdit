@@ -149,6 +149,8 @@ Item {
         onPaint: {
             try {
                 var ctx = getContext("2d")
+                // ★重置变换矩阵，避免 translate 在高频重绘间累积（虚线跑走/消失）。
+                ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.clearRect(0, 0, width, height)
                 // viewport 裁切补偿：把原「全幅 item 局部坐标」挪到当前
                 // 可视区。原 item 原点 = round(previewImage.x)-1，新 item

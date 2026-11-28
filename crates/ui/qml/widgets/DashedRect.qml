@@ -38,6 +38,12 @@ Canvas {
     onDashPhaseChanged: requestPaint()
     onPaint: {
         var ctx = getContext("2d")
+        // ★必须重置变换矩阵：Qt Quick Canvas 的 Context2D 状态在多次
+        //   onPaint 之间是**保留**的。下面 translate(paintOffset) 若不清零，
+        //   高频重绘（框选/拖动 16ms）会逐帧累加 → 虚线一路跑出画布
+        //   （用户报「框选时虚线自己往下跑 / 虚线消失」）。先 reset 再 clear，
+        //   否则 clearRect 也跟着旧矩阵清错区域、留下旧线残影。
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
         ctx.clearRect(0, 0, width, height)
         // 把原全幅坐标系的 rx/ry 挪到裁切后的 viewport item 里。
         if (paintOffsetX !== 0 || paintOffsetY !== 0)

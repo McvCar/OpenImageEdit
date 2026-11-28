@@ -888,6 +888,8 @@ Item {
         onPaint: {
             try {
                 var ctx = getContext("2d")
+                // ★重置变换矩阵，避免 translate 在高频重绘间累积（虚线跑走/消失）。
+                ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.clearRect(0, 0, width, height)
                 // viewport 裁切补偿，绘制坐标仍是原全幅 canvasSurface 局部。
                 ctx.translate(Math.round(canvasSurface.vizOriginX),
@@ -1335,6 +1337,8 @@ Item {
         onPaint: {
             try {
                 var ctx = getContext("2d")
+                // ★重置变换矩阵，避免 translate 在高频重绘间累积（虚线跑走/消失）。
+                ctx.setTransform(1, 0, 0, 1, 0, 0)
                 ctx.clearRect(0, 0, width, height)
                 ctx.translate(Math.round(canvasSurface.vizOriginX),
                               Math.round(canvasSurface.vizOriginY))
@@ -1651,6 +1655,8 @@ Item {
 
         onPaint: {
             const ctx = getContext("2d")
+            // ★重置变换矩阵，避免 translate 在高频重绘间累积（虚线跑走/消失）。
+            ctx.setTransform(1, 0, 0, 1, 0, 0)
             ctx.clearRect(0, 0, width, height)
             ctx.translate(Math.round(canvasSurface.vizOriginX),
                           Math.round(canvasSurface.vizOriginY))
