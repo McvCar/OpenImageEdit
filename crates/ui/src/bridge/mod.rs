@@ -2327,6 +2327,143 @@ impl qobject::Bridge {
         self.refresh_preview_inner(true);
     }
 
+    // ---- C1：refresh 逐字段推送按领域分组 ----
+    // 不拆 qproperty（cxx-qt 属性必须挂在 QObject 上，QML 引用路径 bridge.xxx
+    // 全靠它），而是把「一次 Refresh 结果 → 一组 qproperty」的推送按领域分组，
+    // 让 refresh_preview_inner 只负责编序与诊断，行为逐字不变。
+
+    /// 视图域：画布/显示尺寸、缩放、撤销栈、脏标记、状态栏、保存目标。
+    fn sync_view(
+        mut self: Pin<&mut Self>,
+        canvas: editcore::Size,
+        display: editcore::Size,
+        zoom_percent: i32,
+        fit: bool,
+        can_undo: bool,
+        can_redo: bool,
+        dirty: bool,
+        status: String,
+        save_url: String,
+    ) {
+        self.as_mut().set_image_width(canvas.width as i32);
+        self.as_mut().set_image_height(canvas.height as i32);
+        self.as_mut().set_display_width(display.width as i32);
+        self.as_mut().set_display_height(display.height as i32);
+        self.as_mut().set_zoom_percent(zoom_percent);
+        self.as_mut().set_fit_mode(fit);
+        self.as_mut().set_can_undo(can_undo);
+        self.as_mut().set_can_redo(can_redo);
+        self.as_mut().set_dirty(dirty);
+        self.as_mut()
+            .set_default_save_url(QString::from(save_url.as_str()));
+        self.as_mut().set_status(QString::from(status.as_str()));
+    }
+
+    /// 调整面板域：仅值变化才 set（直方图每格都变会重绘曲线）。
+    fn sync_adjust(
+        mut self: Pin<&mut Self>,
+        open: bool,
+        target: String,
+        values: String,
+        histogram: String,
+    ) {
+        if *self.adjust_open() != open {
+            self.as_mut().set_adjust_open(open);
+        }
+        if self.adjust_target_name().to_string() != target {
+            self.as_mut()
+                .set_adjust_target_name(QString::from(target.as_str()));
+        }
+        if self.adjust_values().to_string() != values {
+            self.as_mut()
+                .set_adjust_values(QString::from(values.as_str()));
+        }
+        if self.adjust_histogram().to_string() != histogram {
+            self.as_mut()
+                .set_adjust_histogram(QString::from(histogram.as_str()));
+        }
+    }
+
+    /// 图层/组/标记面板域：JSON 仅值变化才 set，避免拖动帧重建列表。
+    fn sync_layers(
+        mut self: Pin<&mut Self>,
+        layer_count: i32,
+        layers_json: String,
+        groups_json: String,
+        marks_json: String,
+    ) {
+        self.as_mut().set_layer_count(layer_count);
+        let epoch = self
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| s.doc.edit_epoch as i32)
+            .unwrap_or(0);
+        self.as_mut().set_layer_epoch(epoch);
+        if self.layers_json().to_string() != layers_json {
+            self.as_mut()
+                .set_layers_json(QString::from(layers_json.as_str()));
+        }
+        self.as_mut().publish_groups(groups_json);
+        if self.marks_json().to_string() != marks_json {
+            self.as_mut()
+                .set_marks_json(QString::from(marks_json.as_str()));
+        }
+    }
+
+    /// 叠加域：智能参考线、数值面板、GPU 纹理矩形、选区失效校正。
+    fn sync_overlay(mut self: Pin<&mut Self>) {
+        let guides = if *self.show_guides() {
+            self.session
+                .borrow()
+                .as_ref()
+                .map(|s| editcore::snap::guides_json(&s.snap, s.disp_scale))
+                .unwrap_or_else(|| "[]".to_string())
+        } else {
+            "[]".to_string()
+        };
+        if self.guides_json().to_string() != guides {
+            self.as_mut()
+                .set_guides_json(QString::from(guides.as_str()));
+        }
+        let values = self
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| s.transform_panel_json(*self.selected_layer()))
+            .unwrap_or_else(|| "{\"has\":false}".to_string());
+        if self.transform_values_json().to_string() != values {
+            self.as_mut()
+                .set_transform_values_json(QString::from(values.as_str()));
+        }
+        let (gpu_on, gpu_rect) = self
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| (s.gpu_live, s.gpu_rect_json()))
+            .unwrap_or((false, "{}".to_string()));
+        if *self.gpu_live() != gpu_on {
+            self.as_mut().set_gpu_live(gpu_on);
+        }
+        if self.gpu_rect_json().to_string() != gpu_rect {
+            self.as_mut()
+                .set_gpu_rect_json(QString::from(gpu_rect.as_str()));
+        }
+        let layer_count = *self.layer_count();
+        if *self.selected_layer() < 0 || *self.selected_layer() >= layer_count {
+            self.as_mut().set_selected_layer(-1);
+        }
+        let mark_count = self
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| s.doc.mark_count())
+            .unwrap_or(0) as i32;
+        if *self.selected_mark() < -1 || *self.selected_mark() >= mark_count {
+            self.as_mut().set_selected_mark(-1);
+        }
+    }
+
     fn refresh_preview_inner(mut self: Pin<&mut Self>, zoom_only: bool) {
         let render_t0 = Instant::now();
         let outcome = {
@@ -2424,109 +2561,30 @@ impl qobject::Bridge {
                         status = format!("{status} · {note}");
                     }
                 }
-                self.as_mut().set_image_width(canvas.width as i32);
-                self.as_mut().set_image_height(canvas.height as i32);
-                self.as_mut().set_display_width(display.width as i32);
-                self.as_mut().set_display_height(display.height as i32);
-                self.as_mut().set_zoom_percent(zoom_percent);
-                self.as_mut().set_fit_mode(fit);
-                self.as_mut().set_can_undo(can_undo);
-                self.as_mut().set_can_redo(can_redo);
-                self.as_mut().set_layer_count(layer_count);
-                // 面板列表签名里混了这个值：像素一改（含撤销）就重建列表，
-                // 缩略图随之刷新；拖动帧不改 epoch，所以拖动期间列表不动。
-                let epoch = self
-                    .session
-                    .borrow()
-                    .as_ref()
-                    .map(|s| s.doc.edit_epoch as i32)
-                    .unwrap_or(0);
-                self.as_mut().set_layer_epoch(epoch);
-                self.as_mut().set_dirty(dirty);
-                // Publish JSON properties only when they actually changed:
-                // QML re-parses them (and rebuilds the list panels) on every
-                // change signal, which churned every live-drag tick.
-                if self.layers_json().to_string() != layers_json {
-                    self.as_mut()
-                        .set_layers_json(QString::from(layers_json.as_str()));
-                }
-                self.as_mut().publish_groups(groups_json);
-                // P0-4 / P0-5：随帧下发参考线与数值面板参数；内容不变时不发信号，
-                // 避免拖动帧触发 QML 重新解析 / 重绘。
-                let guides = if *self.show_guides() {
-                    self.session
-                        .borrow()
-                        .as_ref()
-                        .map(|s| editcore::snap::guides_json(&s.snap, s.disp_scale))
-                        .unwrap_or_else(|| "[]".to_string())
-                } else {
-                    "[]".to_string()
-                };
-                if self.guides_json().to_string() != guides {
-                    self.as_mut()
-                        .set_guides_json(QString::from(guides.as_str()));
-                }
-                let values = self
-                    .session
-                    .borrow()
-                    .as_ref()
-                    .map(|s| s.transform_panel_json(*self.selected_layer()))
-                    .unwrap_or_else(|| "{\"has\":false}".to_string());
-                if self.transform_values_json().to_string() != values {
-                    self.as_mut()
-                        .set_transform_values_json(QString::from(values.as_str()));
-                }
-                // Tier 1：随帧下发活动层矩形；URL 只在起手时换一次。
-                let (gpu_on, gpu_rect) = self
-                    .session
-                    .borrow()
-                    .as_ref()
-                    .map(|s| (s.gpu_live, s.gpu_rect_json()))
-                    .unwrap_or((false, "{}".to_string()));
-                if *self.gpu_live() != gpu_on {
-                    self.as_mut().set_gpu_live(gpu_on);
-                }
-                if self.gpu_rect_json().to_string() != gpu_rect {
-                    self.as_mut()
-                        .set_gpu_rect_json(QString::from(gpu_rect.as_str()));
-                }
-                if self.marks_json().to_string() != marks_json {
-                    self.as_mut()
-                        .set_marks_json(QString::from(marks_json.as_str()));
-                }
+                self.as_mut().sync_view(
+                    canvas,
+                    display,
+                    zoom_percent,
+                    fit,
+                    can_undo,
+                    can_redo,
+                    dirty,
+                    status.clone(),
+                    save_url.clone(),
+                );
+                // C1：按领域分组推送（行为逐字不变）。
+                self.as_mut()
+                    .sync_layers(layer_count, layers_json, groups_json, marks_json);
+                self.as_mut().sync_overlay();
                 // "调整颜色" panel state: only republished when it actually
                 // changed (the histogram JSON changes on every slider tick,
                 // which is what redraws the graph).
-                if *self.adjust_open() != adjust_open {
-                    self.as_mut().set_adjust_open(adjust_open);
-                }
-                if self.adjust_target_name().to_string() != adjust_target_name {
-                    self.as_mut()
-                        .set_adjust_target_name(QString::from(adjust_target_name.as_str()));
-                }
-                if self.adjust_values().to_string() != adjust_values {
-                    self.as_mut()
-                        .set_adjust_values(QString::from(adjust_values.as_str()));
-                }
-                if self.adjust_histogram().to_string() != adjust_histogram {
-                    self.as_mut()
-                        .set_adjust_histogram(QString::from(adjust_histogram.as_str()));
-                }
-                if *self.selected_layer() < 0 || *self.selected_layer() >= layer_count {
-                    self.as_mut().set_selected_layer(-1);
-                }
-                {
-                    let count = {
-                        let guard = self.session.borrow();
-                        guard.as_ref().map(|s| s.doc.mark_count()).unwrap_or(0)
-                    } as i32;
-                    if *self.selected_mark() < -1 || *self.selected_mark() >= count {
-                        self.as_mut().set_selected_mark(-1);
-                    }
-                }
-                self.as_mut()
-                    .set_default_save_url(QString::from(save_url.as_str()));
-                self.as_mut().set_status(QString::from(status.as_str()));
+                self.as_mut().sync_adjust(
+                    adjust_open,
+                    adjust_target_name,
+                    adjust_values,
+                    adjust_histogram,
+                );
                 println!(
                     "{{\"phase\":\"ui\",\"event\":\"preview-ready\",\"zoom\":{zoom_percent},\"display\":\"{}x{}\",\"preview\":\"{}x{}\",\"undo\":{can_undo},\"redo\":{can_redo},\"ms\":{render_ms}}}",
                     display.width, display.height, preview.width, preview.height

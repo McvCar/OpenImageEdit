@@ -18,7 +18,7 @@ crates/ui/qml/RenameWindow.qml 1508
 crates/ui/qml/editor/EditorContent.qml 4262
 crates/ui/qml/panels/CanvasSurface.qml 1815
 crates/ui/qml/panels/LayerPanel.qml 2088
-crates/ui/src/bridge/mod.rs 2554
+crates/ui/src/bridge/mod.rs 2612
 crates/ui/src/bridge/ops/document.rs 1298
 crates/ui/src/bridge/ops/layer_cmds.rs 1086
 crates/ui/src/bridge/ops/layers.rs 1228
