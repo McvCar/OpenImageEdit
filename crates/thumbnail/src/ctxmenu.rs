@@ -313,11 +313,22 @@ impl IContextMenu_Impl for Cmd_Impl {
             cmdlog(&format!("InvokeCommand: bad verb {verb} (base {base})"));
             return Err(Error::from_hresult(E_INVALIDARG));
         };
-        let paths = self
-            .selection_from_dataobj()
-            .or_else(|_| self.selection_paths())
-            .unwrap_or_default();
-        launch(&paths, sub.mode);
+        // C5：崩溃域隔离 —— 这个 DLL 被加载进 explorer.exe，任何 panic 冒泡
+        // 都会把资源管理器整个带走。selection / launch 全部包在 catch_unwind
+        // 里，异常转成 E_FAIL 并记日志，explorer 只看到一次失败的菜单调用。
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let paths = self
+                .selection_from_dataobj()
+                .or_else(|_| self.selection_paths())
+                .unwrap_or_default();
+            launch(&paths, sub.mode);
+        }));
+        if outcome.is_err() {
+            cmdlog("InvokeCommand: panic caught (explorer protected)");
+            return Err(Error::from_hresult(windows::core::HRESULT(
+                0x8000_4005u32 as i32,
+            ))); // E_FAIL
+        }
         Ok(())
     }
 

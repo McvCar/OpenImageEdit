@@ -250,8 +250,16 @@ extern "system" fn DllGetClassObject(
             factory.query(riid, ppv)
         } else if (*rclsid) == ctxmenu::CLSID_CTXMENU {
             log_line("DllGetClassObject: ctxmenu CLSID");
-            let factory: IClassFactory = ctxmenu::CtxFactory.into();
-            factory.query(riid, ppv)
+            // C5：右键菜单 COM 入口同样跑在 explorer.exe 进程内，构造 /
+            // QueryInterface 的 panic 也必须拦在这里，不能越过 FFI 边界。
+            let built = catch_unwind(AssertUnwindSafe(|| {
+                let factory: IClassFactory = ctxmenu::CtxFactory.into();
+                factory.query(riid, ppv)
+            }));
+            built.unwrap_or_else(|_| {
+                log_line("DllGetClassObject: ctxmenu panic caught (explorer protected)");
+                HRESULT(0x8000_4005u32 as i32) // E_FAIL
+            })
         } else {
             log_line("DllGetClassObject: unknown CLSID requested");
             CLASS_E_CLASSNOTAVAILABLE
