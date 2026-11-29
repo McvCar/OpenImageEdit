@@ -13,7 +13,7 @@ crates/decode/src/psd_layers/mod.rs 1169
 crates/decode/src/psd_layers/tests.rs 1041
 crates/decode/src/psd_write.rs 2098
 crates/render/src/layers.rs 833
-crates/render/src/tests.rs 803
+crates/render/src/tests.rs 878
 crates/ui/qml/RenameWindow.qml 1508
 crates/ui/qml/editor/EditorContent.qml 4238
 crates/ui/qml/panels/CanvasSurface.qml 1815

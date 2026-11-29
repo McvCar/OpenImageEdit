@@ -24,7 +24,7 @@ import time
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 FIX = os.path.join(ROOT, "probe_layer_panel.png")
 SHOT = os.path.join(ROOT, "probe_layer_panel_window.png")
 

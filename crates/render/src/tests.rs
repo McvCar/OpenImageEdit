@@ -801,3 +801,78 @@ fn upscale_hard_edge_bleeds_rgb_not_black() {
     let inside = out.get_pixel(0, 0).0;
     assert_eq!(inside, [200, 30, 40, 255]);
 }
+
+// ---- B1 · 合成核分辨率解耦的差分基线 -----------------------------------
+//
+// 背景（评估 P0-3）：flatten / PreviewComposer / composite_pixel 三份合成实现
+// 历史上统一过一次（fcb46b5）因画质回退被 revert（3ad24b6）。B1 的完整统一
+// 会改采样与取整语义，风险过高，本阶段先固定差分基线：把「1:1 必须逐像素
+// 相等」「降采样与先 flatten 再缩放的偏差上界」钉成测试，作为后续统一的安全网。
+// 本步不改任何生产采样 / 取整代码。
+
+fn mad(a: &RgbaImage, b: &RgbaImage) -> f64 {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let ar = a.as_raw();
+    let br = b.as_raw();
+    let sum: u64 = ar
+        .iter()
+        .zip(br.iter())
+        .map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs() as u64)
+        .sum();
+    sum as f64 / ar.len() as f64
+}
+
+#[test]
+fn b1_preview_at_scale_one_matches_flatten_exactly() {
+    // 1:1 时两条路径必须逐像素相等 —— 这是合成核统一的最低契约。
+    let mut doc = Document::from_image(solid(64, 48, [40, 80, 120, 255]));
+    let mut overlay = Layer::new("overlay", solid(24, 20, [220, 30, 60, 255]));
+    overlay.set_offset((11, 7));
+    doc.add_layer(overlay).unwrap();
+
+    let full = doc.flatten();
+    let preview = composite_for_preview(&doc, Size::new(64, 48));
+    assert_eq!(
+        full.as_raw(),
+        preview.as_raw(),
+        "1:1 预览必须与 flatten 逐像素相等"
+    );
+}
+
+#[test]
+fn b1_downscale_preview_stays_within_mad_bound() {
+    // 0.5 倍：预览直降采样 vs 先 flatten 再 resize_to，允许小偏差（两条路径
+    // 的合成顺序不同，但都是正确的预乘口径），偏差必须在阈值内。
+    let mut doc = Document::from_image(solid(120, 90, [30, 60, 90, 255]));
+    let mut overlay = Layer::new("overlay", solid(50, 40, [210, 40, 70, 255]));
+    overlay.set_offset((17, 13));
+    doc.add_layer(overlay).unwrap();
+
+    let target = Size::new(60, 45);
+    let preview = composite_for_preview(&doc, target);
+    let flat = doc.flatten();
+    let reference = resize_to(&flat, target);
+    let diff = mad(&preview, &reference);
+    assert!(
+        diff < 12.0,
+        "0.5x 预览与 flatten→resize 偏差过大: MAD={diff:.2}"
+    );
+}
+
+#[test]
+fn b1_fractional_downscale_preview_stays_within_mad_bound() {
+    // 0.37 倍（非整数档）：同上，验证分数缩放下没有系统性偏差。
+    let mut doc = Document::from_image(solid(100, 100, [45, 90, 135, 255]));
+    let mut overlay = Layer::new("overlay", solid(37, 29, [200, 50, 80, 255]));
+    overlay.set_offset((9, 21));
+    doc.add_layer(overlay).unwrap();
+
+    let target = Size::new(37, 37);
+    let preview = composite_for_preview(&doc, target);
+    let reference = resize_to(&doc.flatten(), target);
+    let diff = mad(&preview, &reference);
+    assert!(
+        diff < 14.0,
+        "0.37x 预览与 flatten→resize 偏差过大: MAD={diff:.2}"
+    );
+}
