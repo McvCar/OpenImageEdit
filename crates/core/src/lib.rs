@@ -25,6 +25,7 @@ mod psd_color;
 mod retouch;
 mod selection;
 pub mod snap;
+pub mod tool;
 mod transform;
 pub mod view;
 
@@ -51,6 +52,9 @@ pub use psd_color::{IccMode, IccTransform, SharedIcc, DEFAULT_MODE as DEFAULT_IC
 pub use retouch::{heal_clone, patch_fill, spot_heal, stroke_mask, BrushSpec, StrokeMask};
 pub use selection::{
     QuickSelectOptions, SelOps, SelShape, SelectionMask, SelectionState, WandOptions,
+};
+pub use tool::{
+    resolve_hit, HitAction, HitContext, HitTarget, Modifiers, Tool, MOD_ALT, MOD_CTRL, MOD_SHIFT,
 };
 pub use transform::{
     rotate_image, rotate_image_hq, rotate_into, rotate_into_centered, rotated_aabb_size,

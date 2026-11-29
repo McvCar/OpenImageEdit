@@ -372,3 +372,51 @@ fn cursor_monitor_line() -> Option<String> {
 fn cursor_monitor_line() -> Option<String> {
     None
 }
+
+impl qobject::Bridge {
+    /// B3：纯函数命中判定的桥接出口（内部委托 editcore::resolve_hit）。
+    /// QML 渐进接入时可先拿动作名做断言，再逐步替换 onPressed 的字符串判断。
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_hit(
+        self: Pin<&mut Self>,
+        tool: QString,
+        mods: i32,
+        resize_role: i32,
+        rotate: bool,
+        on_layer: bool,
+        inside_selection: bool,
+        modal: bool,
+    ) -> QString {
+        use editcore::{HitAction, HitContext, HitTarget, Modifiers, Tool};
+        let action = editcore::resolve_hit(HitContext {
+            tool: Tool::from_qml(tool.to_string().as_str()),
+            mods: Modifiers::from_bits(mods),
+            modal,
+            target: HitTarget {
+                resize_handle: resize_role.clamp(0, 255) as u8,
+                rotate_handle: rotate,
+                on_layer,
+                has_selection: inside_selection,
+                inside_selection,
+            },
+        });
+        let text = match action {
+            HitAction::ResizeLayer(role) => format!("resize_layer:{role}"),
+            other => {
+                let name = match other {
+                    HitAction::DragLayer => "drag_layer",
+                    HitAction::RotateLayer => "rotate_layer",
+                    HitAction::MoveSelection => "move_selection",
+                    HitAction::StartSelection => "start_selection",
+                    HitAction::StartBrushSelection => "start_brush_selection",
+                    HitAction::StartPaint => "start_paint",
+                    HitAction::ClickEmpty => "click_empty",
+                    HitAction::Defer => "defer",
+                    HitAction::ResizeLayer(_) => unreachable!(),
+                };
+                name.to_string()
+            }
+        };
+        QString::from(text.as_str())
+    }
+}

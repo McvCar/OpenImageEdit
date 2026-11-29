@@ -1445,6 +1445,40 @@ impl qobject::Bridge {
                         boxes0.join(",")
                     );
                 }
+                // `hit-probe:tool,mods,role,rotate,on_layer,inside_sel,modal` —— B3
+                // 纯命中判定的端到端探针（验证 Rust cxx 桥接与 core 单测同源）。
+                other if other.starts_with("hit-probe:") => {
+                    let n = parse_nums(other);
+                    if n.len() >= 1 {
+                        // parse_nums 跳过非数字的 tool 名，所以 n[0] = mods，
+                        // 之后依次 role / rotate / on_layer / inside / modal。
+                        let role = n.get(1).copied().unwrap_or(0.0) as i32;
+                        let rotate = n.get(2).copied().unwrap_or(0.0) > 0.5;
+                        let on_layer = n.get(3).copied().unwrap_or(0.0) > 0.5;
+                        let inside = n.get(4).copied().unwrap_or(0.0) > 0.5;
+                        let modal = n.get(5).copied().unwrap_or(0.0) > 0.5;
+                        // tool 名用字符串首段（parse_nums 会跳过非数字）。
+                        let tool_name = other
+                            .trim_start_matches("hit-probe:")
+                            .split(',')
+                            .next()
+                            .unwrap_or("")
+                            .trim();
+                        let action = self.as_mut().resolve_hit(
+                            QString::from(tool_name),
+                            n[0] as i32,
+                            role,
+                            rotate,
+                            on_layer,
+                            inside,
+                            modal,
+                        );
+                        crate::emit!(
+                            "{{\"phase\":\"ui\",\"event\":\"hit-probe\",\"tool\":\"{tool_name}\",\"action\":\"{}\"}}",
+                            action
+                        );
+                    }
+                }
                 // `sel-state` —— 当前选区是否还在（裁剪 / 提取 / 剪切后必须消失）。
                 "sel-state" => {
                     let guard = self.session.borrow();

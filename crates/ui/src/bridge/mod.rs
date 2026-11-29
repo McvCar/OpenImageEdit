@@ -334,6 +334,23 @@ pub mod qobject {
         #[qinvokable]
         fn probe_image_size(self: Pin<&mut Self>, target: &QString) -> QString;
 
+        /// B3：纯函数命中判定。参数：工具名、修饰键位、resize role(0=无)、
+        /// 是否旋转手柄、是否按在图层上、是否有选区、是否在选区内、是否模态。
+        /// 返回动作名：`drag_layer` / `resize_layer` / `rotate_layer` /
+        /// `move_selection` / `start_selection` / `start_brush_selection` /
+        /// `start_paint` / `click_empty` / `defer`。resize 动作附 `:role`。
+        #[qinvokable]
+        fn resolve_hit(
+            self: Pin<&mut Self>,
+            tool: QString,
+            mods: i32,
+            resize_role: i32,
+            rotate: bool,
+            on_layer: bool,
+            inside_selection: bool,
+            modal: bool,
+        ) -> QString;
+
         /// 光标所在显示器的信息，格式 `设备名\t光标屏内偏移X\t偏移Y\t物理宽\t物理高`
         /// （偏移是**物理**像素，相对该显示器左上角）。失败返回空串。
         ///
