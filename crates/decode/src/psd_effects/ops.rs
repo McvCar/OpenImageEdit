@@ -81,7 +81,11 @@ pub(super) fn tent_blur(map: &[f32], w: u32, h: u32, size: f32) -> Vec<f32> {
 /// The taps of a centred box of (fractional) width `w`: `radius` whole taps each
 /// side of the centre, and the two end taps at `f`.
 fn box_taps(w: f32) -> (usize, Vec<f32>) {
-    let w = if w.is_finite() { w.clamp(1.0, 512.0) } else { 1.0 };
+    let w = if w.is_finite() {
+        w.clamp(1.0, 512.0)
+    } else {
+        1.0
+    };
     let half = w / 2.0;
     let radius = ((half - 0.5).ceil()).max(0.0) as usize;
     let f = (half - (radius as f32 - 0.5)).clamp(0.0, 1.0);
@@ -94,7 +98,14 @@ fn box_taps(w: f32) -> (usize, Vec<f32>) {
     (radius, taps)
 }
 
-fn box_pass(src: &[f32], w: usize, h: usize, radius: usize, taps: &[f32], horizontal: bool) -> Vec<f32> {
+fn box_pass(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    taps: &[f32],
+    horizontal: bool,
+) -> Vec<f32> {
     let mut out = vec![0.0f32; src.len()];
     let r = radius as i64;
     if horizontal {

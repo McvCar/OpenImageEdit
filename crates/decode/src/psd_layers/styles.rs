@@ -84,10 +84,9 @@ pub(super) fn bake_layer_styles(
     let mut clip_shape = None;
     let mut style = None;
     let mut baked = false;
-    if let Some(effects) =
-        layer
-            .layer_effects()
-            .filter(|_| !no_styles && (layer.transparency_shapes() || mask.is_some()))
+    if let Some(effects) = layer
+        .layer_effects()
+        .filter(|_| !no_styles && (layer.transparency_shapes() || mask.is_some()))
     {
         // 「透明形状图层」关掉（`tsly = 0`）后，PS 不再按图层透明度判断样式
         // 的内外区域，而是按图层蒙版；没有蒙版时样式完全不显示（上面的
@@ -151,12 +150,7 @@ pub(super) fn bake_layer_styles(
             .unwrap_or(false);
         let path_alpha = if layer.vector_fill().is_none() && !has_visible_stroke {
             layer.vector_mask().and_then(|vm| {
-                crate::psd_vector::path_alpha(
-                    &image,
-                    layer_offset,
-                    (cw as u32, ch as u32),
-                    vm,
-                )
+                crate::psd_vector::path_alpha(&image, layer_offset, (cw as u32, ch as u32), vm)
             })
         } else {
             None

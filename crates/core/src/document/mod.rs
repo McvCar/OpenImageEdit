@@ -136,9 +136,6 @@ impl Document {
     }
 }
 
-
-
-
 /// One PSD layer ready to be assembled into a `Document`. Kept in `core` so
 /// the decode crate can hand layers over without a circular dependency.
 #[derive(Debug, Clone)]
@@ -350,14 +347,10 @@ mod psd_assembly_tests {
             let backdrop = seed("底", (0, 0), [255, 255, 255, 255], (1, 1), true, 1.0);
             let mut blue = seed("蓝", (0, 0), [0, 0, 255, 128], (1, 1), true, 1.0);
             blue.knockout = knockout;
-            Document::from_psd_layers_with_groups(
-                (1, 1),
-                vec![backdrop, blue],
-                Vec::new(),
-            )
-            .flatten()
-            .get_pixel(0, 0)
-            .0
+            Document::from_psd_layers_with_groups((1, 1), vec![backdrop, blue], Vec::new())
+                .flatten()
+                .get_pixel(0, 0)
+                .0
         };
         assert_eq!(make(Knockout::None), [127, 127, 255, 255]);
         let got = make(Knockout::Shallow);
@@ -462,7 +455,14 @@ mod psd_assembly_tests {
     fn flatten_matches_visible_layers() {
         let doc = Document::from_psd_layers(
             (4, 4),
-            vec![seed("opaque", (0, 0), [200, 10, 30, 255], (4, 4), true, 1.0)],
+            vec![seed(
+                "opaque",
+                (0, 0),
+                [200, 10, 30, 255],
+                (4, 4),
+                true,
+                1.0,
+            )],
         );
         assert_eq!(doc.flatten().get_pixel(1, 1), &Rgba([200, 10, 30, 255]));
     }
@@ -471,7 +471,14 @@ mod psd_assembly_tests {
     fn hidden_layer_does_not_appear_in_flatten() {
         let doc = Document::from_psd_layers(
             (4, 4),
-            vec![seed("hidden", (0, 0), [200, 10, 30, 255], (4, 4), false, 1.0)],
+            vec![seed(
+                "hidden",
+                (0, 0),
+                [200, 10, 30, 255],
+                (4, 4),
+                false,
+                1.0,
+            )],
         );
         assert_eq!(doc.flatten().get_pixel(1, 1).0[3], 0);
     }
@@ -500,7 +507,11 @@ mod psd_assembly_tests {
         top.clipping = true;
         let doc = Document::from_psd_layers((4, 4), vec![base, top]);
         let flat = doc.flatten();
-        assert_eq!(flat.get_pixel(0, 0).0, [255, 0, 0, 255], "基底内应显示剪贴层");
+        assert_eq!(
+            flat.get_pixel(0, 0).0,
+            [255, 0, 0, 255],
+            "基底内应显示剪贴层"
+        );
         assert_eq!(flat.get_pixel(3, 0).0[3], 0, "基底外剪贴层必须不可见");
     }
 
@@ -521,7 +532,11 @@ mod psd_assembly_tests {
             "基底外（蒙版裁掉的区域）不命中"
         );
         // 非剪贴层原样透传（基底自己在内容外框内仍命中）。
-        let base_ix = doc.layers.iter().position(|l| !l.clipping && l.name == "base").unwrap();
+        let base_ix = doc
+            .layers
+            .iter()
+            .position(|l| !l.clipping && l.name == "base")
+            .unwrap();
         assert_eq!(doc.hit_alpha_at(base_ix, 0, 0), 255);
         // 隐藏基底 → 整条剪贴链一起消失（与渲染同语义）。
         let mut doc2 = doc.clone();
@@ -548,7 +563,11 @@ mod psd_assembly_tests {
         top.clipping = true;
         let doc = Document::from_psd_layers((4, 4), vec![base, top]);
         let flat = doc.flatten();
-        assert_eq!(flat.get_pixel(1, 1).0, [255, 0, 0, 255], "内容内应显示剪贴层");
+        assert_eq!(
+            flat.get_pixel(1, 1).0,
+            [255, 0, 0, 255],
+            "内容内应显示剪贴层"
+        );
         assert_eq!(
             flat.get_pixel(0, 0).0,
             [0, 0, 0, 255],
@@ -835,8 +854,7 @@ impl Document {
 
     /// Undo every crop, showing the full base image again.
     pub fn reset_crop(&mut self) -> Result<(), EditError> {
-        let (bw, bh) = self
-            .layers[0]
+        let (bw, bh) = self.layers[0]
             .image()
             .map(|img| (img.width(), img.height()))
             .unwrap_or((self.canvas.width, self.canvas.height));
@@ -932,10 +950,7 @@ impl Document {
             .mark_layer_index(index)
             .ok_or(EditError::MarkIndex(index))?;
         let layer = self.layers[li].clone();
-        self.execute(EditOp::RemoveLayer {
-            layer,
-            index: li,
-        })
+        self.execute(EditOp::RemoveLayer { layer, index: li })
     }
 
     // ---- 标记视图（标记现在是图层，这里按 z 序暴露序号 ↔ 图层下标）------
@@ -960,8 +975,7 @@ impl Document {
     }
 
     pub fn mark(&self, k: usize) -> Option<&Mark> {
-        self.mark_layer_index(k)
-            .and_then(|i| self.layers[i].mark())
+        self.mark_layer_index(k).and_then(|i| self.layers[i].mark())
     }
 
     pub fn mark_mut(&mut self, k: usize) -> Option<&mut Mark> {
@@ -1052,10 +1066,7 @@ impl Document {
         if dx == 0 && dy == 0 {
             return Ok(());
         }
-        let layer = self
-            .layers
-            .get(index)
-            .ok_or(EditError::LayerIndex(index))?;
+        let layer = self.layers.get(index).ok_or(EditError::LayerIndex(index))?;
         if layer.is_mark() {
             // 标记没有 offset，直接平移几何。
             let from = layer.offset();
@@ -1096,10 +1107,7 @@ impl Document {
                 continue;
             }
             seen.push(i);
-            let layer = self
-                .layers
-                .get(i)
-                .ok_or(EditError::LayerIndex(i))?;
+            let layer = self.layers.get(i).ok_or(EditError::LayerIndex(i))?;
             if layer.is_mark() {
                 let from = layer.offset();
                 ops.push(EditOp::TranslateLayer {
@@ -1403,12 +1411,7 @@ impl Document {
                 .get(index)
                 .and_then(|l| l.raster())
                 .ok_or(EditError::LayerIndex(index))?;
-            let layer_rect = Rect::new(
-                r.offset.0,
-                r.offset.1,
-                r.image.width(),
-                r.image.height(),
-            );
+            let layer_rect = Rect::new(r.offset.0, r.offset.1, r.image.width(), r.image.height());
             bounds = bounds
                 .intersect(layer_rect)
                 .ok_or(EditError::EmptySelection)?;
@@ -1490,12 +1493,7 @@ impl Document {
         }
         let r = layer.raster().ok_or(EditError::LayerIndex(index))?;
         let canvas_rect = Rect::new(0, 0, self.canvas.width, self.canvas.height);
-        let layer_rect = Rect::new(
-            r.offset.0,
-            r.offset.1,
-            r.image.width(),
-            r.image.height(),
-        );
+        let layer_rect = Rect::new(r.offset.0, r.offset.1, r.image.width(), r.image.height());
         let area = selection
             .bounds
             .intersect(canvas_rect)
@@ -1506,10 +1504,7 @@ impl Document {
         }
         let lx = area.x - r.offset.0;
         let ly = area.y - r.offset.1;
-        let (rect, before) = crop_region(
-            &r.image,
-            Rect::new(lx, ly, area.width, area.height),
-        );
+        let (rect, before) = crop_region(&r.image, Rect::new(lx, ly, area.width, area.height));
         if rect.is_empty() {
             return Err(EditError::EmptySelection);
         }
@@ -1599,7 +1594,6 @@ impl Document {
         }
         Ok(index)
     }
-
 
     /// Pixels a color adjustment would touch (histogram source / live scope).
     /// `AdjustTarget::Base` 恒指背景层（`layers[0]`）。
@@ -1711,10 +1705,7 @@ impl Document {
         degrees: f32,
         expand: bool,
     ) -> Result<(), EditError> {
-        let layer = self
-            .layers
-            .get(index)
-            .ok_or(EditError::LayerIndex(index))?;
+        let layer = self.layers.get(index).ok_or(EditError::LayerIndex(index))?;
         if degrees.abs() < 0.01 {
             return Ok(());
         }
@@ -1764,11 +1755,7 @@ impl Document {
             };
             let lx = x - r.offset.0;
             let ly = y - r.offset.1;
-            if lx < 0
-                || ly < 0
-                || lx >= r.image.width() as i32
-                || ly >= r.image.height() as i32
-            {
+            if lx < 0 || ly < 0 || lx >= r.image.width() as i32 || ly >= r.image.height() as i32 {
                 continue;
             }
             let src = r.image.get_pixel(lx as u32, ly as u32).0;
@@ -2087,7 +2074,11 @@ impl Document {
             if g == target {
                 return true;
             }
-            cur = self.groups.iter().find(|x| x.id == g).and_then(|x| x.parent);
+            cur = self
+                .groups
+                .iter()
+                .find(|x| x.id == g)
+                .and_then(|x| x.parent);
             guard += 1;
             if guard > 64 {
                 break;
@@ -2245,7 +2236,9 @@ fn write_coverage(
     let y1 = (offset.1 + img.height() as i32).min(h as i32);
     for y in y0..y1 {
         for x in x0..x1 {
-            let a = img.get_pixel((x - offset.0) as u32, (y - offset.1) as u32).0[3];
+            let a = img
+                .get_pixel((x - offset.0) as u32, (y - offset.1) as u32)
+                .0[3];
             if a == 0 {
                 continue;
             }
@@ -2407,7 +2400,10 @@ fn trace_flat(x: i32, y: i32, layer: &Layer, src: [f32; 4], mode: BlendMode, sty
     let at = AT.get_or_init(|| {
         let v = std::env::var("IMAGEEDIT_FLAT_TRACE").ok()?;
         let mut it = v.split(',');
-        Some((it.next()?.trim().parse().ok()?, it.next()?.trim().parse().ok()?))
+        Some((
+            it.next()?.trim().parse().ok()?,
+            it.next()?.trim().parse().ok()?,
+        ))
     });
     if *at != Some((x, y)) {
         return;
@@ -2417,4 +2413,3 @@ fn trace_flat(x: i32, y: i32, layer: &Layer, src: [f32; 4], mode: BlendMode, sty
         layer.name, src, layer.opacity, mode, styled
     );
 }
-

@@ -16,23 +16,25 @@
 use std::cell::Cell;
 use std::sync::Mutex;
 
-use windows::core::{implement, Error, GUID, HRESULT, Interface, IUnknown, PWSTR, Ref, Result, BOOL, PCWSTR};
+use windows::core::{
+    implement, Error, IUnknown, Interface, Ref, Result, BOOL, GUID, HRESULT, PCWSTR, PWSTR,
+};
 use windows::Win32::Foundation::{
-    CLASS_E_NOAGGREGATION, E_INVALIDARG, E_NOTIMPL, E_NOINTERFACE, E_POINTER, S_FALSE, S_OK,
+    CLASS_E_NOAGGREGATION, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, S_FALSE, S_OK,
 };
 use windows::Win32::System::Com::{
     CoTaskMemAlloc, CoTaskMemFree, IBindCtx, IClassFactory, IClassFactory_Impl, IDataObject,
     IServiceProvider,
 };
-use windows::Win32::System::Registry::HKEY;
 use windows::Win32::System::Ole::{IObjectWithSite, IObjectWithSite_Impl};
-use windows::Win32::UI::Shell::{
-    CMINVOKECOMMANDINFO, IContextMenu, IContextMenu_Impl, IEnumExplorerCommand,
-    IEnumExplorerCommand_Impl, IExplorerCommand, IExplorerCommand_Impl, IFolderView2,
-    IShellBrowser, IShellExtInit, IShellExtInit_Impl, IShellItem, IShellItemArray, IShellView,
-    SHCreateShellItemArrayFromDataObject, SIGDN_FILESYSPATH,
-};
+use windows::Win32::System::Registry::HKEY;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{
+    IContextMenu, IContextMenu_Impl, IEnumExplorerCommand, IEnumExplorerCommand_Impl,
+    IExplorerCommand, IExplorerCommand_Impl, IFolderView2, IShellBrowser, IShellExtInit,
+    IShellExtInit_Impl, IShellItem, IShellItemArray, IShellView,
+    SHCreateShellItemArrayFromDataObject, CMINVOKECOMMANDINFO, SIGDN_FILESYSPATH,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, InsertMenuW, HMENU, MF_BYPOSITION, MF_POPUP, MF_STRING,
 };
@@ -102,10 +104,20 @@ pub struct Cmd {
 
 impl Cmd {
     pub fn root() -> Self {
-        Self { def: &ROOT, site: Mutex::new(None), dataobj: Mutex::new(None), verb_base: Cell::new(0) }
+        Self {
+            def: &ROOT,
+            site: Mutex::new(None),
+            dataobj: Mutex::new(None),
+            verb_base: Cell::new(0),
+        }
     }
     fn of(def: &'static CmdDef) -> Self {
-        Self { def, site: Mutex::new(None), dataobj: Mutex::new(None), verb_base: Cell::new(0) }
+        Self {
+            def,
+            site: Mutex::new(None),
+            dataobj: Mutex::new(None),
+            verb_base: Cell::new(0),
+        }
     }
 }
 
@@ -133,15 +145,14 @@ impl IExplorerCommand_Impl for Cmd_Impl {
     }
 
     fn GetCanonicalName(&self) -> Result<GUID> {
-        cmdlog(&format!("GetCanonicalName({}) -> {:?}", self.def.mode, self.def.guid));
+        cmdlog(&format!(
+            "GetCanonicalName({}) -> {:?}",
+            self.def.mode, self.def.guid
+        ));
         Ok(self.def.guid)
     }
 
-    fn GetState(
-        &self,
-        _psiitemarray: Ref<'_, IShellItemArray>,
-        _foktobeslow: BOOL,
-    ) -> Result<u32> {
+    fn GetState(&self, _psiitemarray: Ref<'_, IShellItemArray>, _foktobeslow: BOOL) -> Result<u32> {
         // ECS_ENABLED: the window is always available once the exe is there.
         cmdlog(&format!("GetState({}) -> 0", self.def.mode));
         Ok(0)
@@ -176,8 +187,7 @@ impl IExplorerCommand_Impl for Cmd_Impl {
         if !self.def.mode.is_empty() {
             return Err(Error::from_hresult(E_NOTIMPL)); // leaf
         }
-        let items: Vec<IExplorerCommand> =
-            SUBS.iter().map(|d| Cmd::of(d).into()).collect();
+        let items: Vec<IExplorerCommand> = SUBS.iter().map(|d| Cmd::of(d).into()).collect();
         Ok(CmdEnum {
             items,
             pos: Cell::new(0),
@@ -243,7 +253,9 @@ impl IContextMenu_Impl for Cmd_Impl {
         _idcmdlast: u32,
         uflags: u32,
     ) -> HRESULT {
-        cmdlog(&format!("QueryContextMenu(idx={indexmenu}, first={idcmdfirst})"));
+        cmdlog(&format!(
+            "QueryContextMenu(idx={indexmenu}, first={idcmdfirst})"
+        ));
         if !self.def.mode.is_empty() {
             return S_OK; // child objects never serve the classic menu
         }
@@ -292,12 +304,19 @@ impl IContextMenu_Impl for Cmd_Impl {
         let base = self.verb_base.get() as usize;
         // Explorer hands back the offset from idcmdfirst (1-based, since our
         // ids are base+1..base+N); some hosts pass the raw menu id instead.
-        let idx = if v > base { v - base - 1 } else { v.wrapping_sub(1) };
+        let idx = if v > base {
+            v - base - 1
+        } else {
+            v.wrapping_sub(1)
+        };
         let Some(sub) = SUBS.get(idx) else {
             cmdlog(&format!("InvokeCommand: bad verb {verb} (base {base})"));
             return Err(Error::from_hresult(E_INVALIDARG));
         };
-        let paths = self.selection_from_dataobj().or_else(|_| self.selection_paths()).unwrap_or_default();
+        let paths = self
+            .selection_from_dataobj()
+            .or_else(|_| self.selection_paths())
+            .unwrap_or_default();
         launch(&paths, sub.mode);
         Ok(())
     }
@@ -314,14 +333,18 @@ impl IContextMenu_Impl for Cmd_Impl {
             return Err(Error::from_hresult(E_NOTIMPL));
         }
         let base = self.verb_base.get() as usize;
-        let idx = if idcmd > base { idcmd - base - 1 } else { idcmd.wrapping_sub(1) };
+        let idx = if idcmd > base {
+            idcmd - base - 1
+        } else {
+            idcmd.wrapping_sub(1)
+        };
         let Some(sub) = SUBS.get(idx) else {
             return Err(Error::from_hresult(E_INVALIDARG));
         };
         match uflags {
-            0 => write_ansi(csz, cchmax, sub.mode), // GCS_VERBA
+            0 => write_ansi(csz, cchmax, sub.mode),  // GCS_VERBA
             1 => write_ansi(csz, cchmax, sub.title), // GCS_HELPTEXTA (ASCII-ish)
-            4 => write_wide(csz, cchmax, sub.mode), // GCS_VERBW
+            4 => write_wide(csz, cchmax, sub.mode),  // GCS_VERBW
             5 => write_wide(csz, cchmax, sub.title), // GCS_HELPTEXTW
             _ => Err(Error::from_hresult(E_NOTIMPL)),
         }
@@ -488,8 +511,7 @@ impl Cmd {
             .clone()
             .ok_or_else(|| Error::from_hresult(E_NOINTERFACE))?;
         let sp: IServiceProvider = site.cast()?;
-        let browser: IShellBrowser =
-            unsafe { sp.QueryService(&IShellBrowser::IID) }?;
+        let browser: IShellBrowser = unsafe { sp.QueryService(&IShellBrowser::IID) }?;
         let view: IShellView = unsafe { browser.QueryActiveShellView()? };
         let fv2: IFolderView2 = view.cast()?;
         let array: IShellItemArray = unsafe { fv2.GetSelection(false)? };
@@ -525,8 +547,14 @@ fn launch(paths: &[String], mode: &str) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let Some(exe) = exe_path() else { cmdlog("launch: no exe_path"); return };
-    cmdlog(&format!("launch: {exe} --batch-rename={mode} ({} paths)", paths.len()));
+    let Some(exe) = exe_path() else {
+        cmdlog("launch: no exe_path");
+        return;
+    };
+    cmdlog(&format!(
+        "launch: {exe} --batch-rename={mode} ({} paths)",
+        paths.len()
+    ));
     let mut cmd = std::process::Command::new(&exe);
     cmd.creation_flags(CREATE_NO_WINDOW)
         .arg(format!("--batch-rename={mode}"));
@@ -573,7 +601,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(got, vec!["数字序列", "加前缀", "加后缀", "正则匹配替换命名"]);
+        assert_eq!(
+            got,
+            vec!["数字序列", "加前缀", "加后缀", "正则匹配替换命名"]
+        );
     }
 
     #[test]

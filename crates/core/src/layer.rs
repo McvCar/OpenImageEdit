@@ -494,12 +494,9 @@ impl Layer {
     /// 图层占位框（画布坐标）：位图用 offset + 尺寸，标记用 `mark.rect`。
     pub fn bounds(&self) -> Rect {
         match &self.content {
-            LayerContent::Raster(r) => Rect::new(
-                r.offset.0,
-                r.offset.1,
-                r.image.width(),
-                r.image.height(),
-            ),
+            LayerContent::Raster(r) => {
+                Rect::new(r.offset.0, r.offset.1, r.image.width(), r.image.height())
+            }
             LayerContent::Mark(m) => m.canvas_rect(),
         }
     }
@@ -519,8 +516,10 @@ impl Layer {
         match &self.content {
             LayerContent::Mark(m) => {
                 let rect = m.canvas_rect();
-                if x >= rect.x && x < rect.x + rect.width as i32
-                    && y >= rect.y && y < rect.y + rect.height as i32
+                if x >= rect.x
+                    && x < rect.x + rect.width as i32
+                    && y >= rect.y
+                    && y < rect.y + rect.height as i32
                 {
                     255
                 } else {
@@ -531,8 +530,7 @@ impl Layer {
                 let (ox, oy) = r.offset;
                 let lx = x - ox;
                 let ly = y - oy;
-                if lx < 0 || ly < 0 || lx >= r.image.width() as i32
-                    || ly >= r.image.height() as i32
+                if lx < 0 || ly < 0 || lx >= r.image.width() as i32 || ly >= r.image.height() as i32
                 {
                     return 0;
                 }

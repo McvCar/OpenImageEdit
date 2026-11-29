@@ -27,7 +27,10 @@ fn scale_down_then_up_samples_the_original_pixels() {
 
     doc.scale_layer(1, Size::new(40, 40), (0, 0)).unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (40, 40));
-    assert!(doc.layers[1].raster().unwrap().transform.is_some(), "缩放后必须保留原始像素");
+    assert!(
+        doc.layers[1].raster().unwrap().transform.is_some(),
+        "缩放后必须保留原始像素"
+    );
 
     doc.scale_layer(1, Size::new(80, 80), (0, 0)).unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (80, 80));
@@ -47,7 +50,9 @@ fn scale_down_then_up_samples_the_original_pixels() {
     );
     assert!(
         doc.layers[1]
-            .raster().unwrap().transform
+            .raster()
+            .unwrap()
+            .transform
             .as_ref()
             .unwrap()
             .is_identity_fast_path(),
@@ -60,7 +65,14 @@ fn scale_down_then_up_samples_the_original_pixels() {
     );
     // 变换状态里的源图恒为最初那张。
     assert_eq!(
-        doc.layers[1].raster().unwrap().transform.as_ref().unwrap().source.dimensions(),
+        doc.layers[1]
+            .raster()
+            .unwrap()
+            .transform
+            .as_ref()
+            .unwrap()
+            .source
+            .dimensions(),
         (80, 80)
     );
 }
@@ -129,13 +141,23 @@ fn pixel_patch_bakes_before_writing() {
         doc.layers[1].raster().unwrap().transform.is_none(),
         "写像素前必须烘焙，否则下次缩放会抹掉编辑结果"
     );
-    assert_eq!(doc.layers[1].image().unwrap().get_pixel(0, 0).0, [1, 2, 3, 255]);
+    assert_eq!(
+        doc.layers[1].image().unwrap().get_pixel(0, 0).0,
+        [1, 2, 3, 255]
+    );
 
     // 烘焙后的层仍可正常缩放，源图换成「编辑过的当前位图」。
     doc.scale_layer(1, Size::new(64, 64), (0, 0)).unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (64, 64));
     assert_eq!(
-        doc.layers[1].raster().unwrap().transform.as_ref().unwrap().source.dimensions(),
+        doc.layers[1]
+            .raster()
+            .unwrap()
+            .transform
+            .as_ref()
+            .unwrap()
+            .source
+            .dimensions(),
         (32, 32)
     );
 }
@@ -151,14 +173,25 @@ fn set_layer_transform_is_one_history_step_and_roundtrips() {
     doc.set_layer_transform(1, Some(t.clone())).unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (80, 80));
     assert_eq!(doc.layers[1].offset(), (10, 10));
-    assert_eq!(doc.layers[1].raster().unwrap().transform.as_ref().unwrap().scale, (2.0, 2.0));
+    assert_eq!(
+        doc.layers[1]
+            .raster()
+            .unwrap()
+            .transform
+            .as_ref()
+            .unwrap()
+            .scale,
+        (2.0, 2.0)
+    );
 
     doc.undo().unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (40, 40));
     assert_eq!(doc.layers[1].offset(), (0, 0));
     assert!(
         doc.layers[1]
-            .raster().unwrap().transform
+            .raster()
+            .unwrap()
+            .transform
             .as_ref()
             .unwrap()
             .is_identity_fast_path(),
@@ -167,7 +200,16 @@ fn set_layer_transform_is_one_history_step_and_roundtrips() {
 
     doc.redo().unwrap();
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (80, 80));
-    assert_eq!(doc.layers[1].raster().unwrap().transform.as_ref().unwrap().scale, (2.0, 2.0));
+    assert_eq!(
+        doc.layers[1]
+            .raster()
+            .unwrap()
+            .transform
+            .as_ref()
+            .unwrap()
+            .scale,
+        (2.0, 2.0)
+    );
 }
 
 #[test]
@@ -210,10 +252,15 @@ fn panel_width_keeps_rotation_and_pivot_at_0_45_90_degrees() {
         );
         assert!(ok, "angle {angle} 应可解");
         assert!((t.rotation - angle).abs() < 1e-9, "W/H 写入不应改 rotation");
-        assert!((t.bounds().width - 80.0).abs() < 1e-6, "angle {angle} 外接框宽");
+        assert!(
+            (t.bounds().width - 80.0).abs() < 1e-6,
+            "angle {angle} 外接框宽"
+        );
         let after = t.bounds().pivot(ReferencePoint::TopLeft);
-        assert!((after.0 - before.0).abs() < 1e-6 && (after.1 - before.1).abs() < 1e-6,
-                "angle {angle} 参考点应保持不动");
+        assert!(
+            (after.0 - before.0).abs() < 1e-6 && (after.1 - before.1).abs() < 1e-6,
+            "angle {angle} 参考点应保持不动"
+        );
     }
 }
 
@@ -227,9 +274,14 @@ fn panel_x_y_are_plain_translations_and_undo_is_one_step() {
     assert_eq!(t.scale, (1.0, 1.0), "平移不应改 scale");
 
     let mut doc = doc_with_layer(checker(60, 50));
-    let mut to = doc.layers[1].raster().unwrap().transform.clone().unwrap_or_else(|| {
-        LayerTransform::from_offset(doc.layers[1].image().unwrap().clone(), 0, 0)
-    });
+    let mut to = doc.layers[1]
+        .raster()
+        .unwrap()
+        .transform
+        .clone()
+        .unwrap_or_else(|| {
+            LayerTransform::from_offset(doc.layers[1].image().unwrap().clone(), 0, 0)
+        });
     to.set_panel_value(Field::X, 12.0, ReferencePoint::TopLeft);
     let before = doc.history_len();
     doc.set_layer_transform(1, Some(to)).unwrap();
@@ -304,7 +356,8 @@ fn set_layer_transforms_is_one_step_and_undo_restores_each_layer() {
     b.scale = (2.0, 2.0);
     b.center = (80.0, 52.0);
     let before = doc.history_len();
-    doc.set_layer_transforms(&[(1, Some(a.clone())), (2, Some(b.clone()))]).unwrap();
+    doc.set_layer_transforms(&[(1, Some(a.clone())), (2, Some(b.clone()))])
+        .unwrap();
     assert_eq!(doc.history_len(), before + 1, "批量缩放必须只产生一条历史");
     assert_eq!(doc.layers[1].image().unwrap().dimensions(), (60, 40));
     assert_eq!(doc.layers[2].image().unwrap().dimensions(), (80, 48));

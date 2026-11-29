@@ -81,7 +81,10 @@ pub fn start_server() -> Option<u16> {
     let port = listener.local_addr().ok()?.port();
 
     let _ = std::fs::create_dir_all(rename_dir());
-    let _ = std::fs::write(rename_port_file(), format!("{port}\n{}\n", std::process::id()));
+    let _ = std::fs::write(
+        rename_port_file(),
+        format!("{port}\n{}\n", std::process::id()),
+    );
 
     std::thread::Builder::new()
         .name("imageedit-rename-ipc".into())
@@ -89,7 +92,9 @@ pub fn start_server() -> Option<u16> {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let Ok(stream_clone) = stream.try_clone() else { continue };
+                let Ok(stream_clone) = stream.try_clone() else {
+                    continue;
+                };
                 let mut reader = BufReader::new(stream_clone);
                 let mut received_paths = Vec::new();
                 let mut mode_to_set = None;

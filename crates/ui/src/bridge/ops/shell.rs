@@ -9,10 +9,8 @@ impl qobject::Bridge {
         let auto_quit = selftest || std::env::args().any(|a| a == "--auto-quit");
         self.as_mut().set_auto_quit(auto_quit);
 
-        let script = std::env::args().find_map(|a| {
-            a.strip_prefix("--script=")
-                .map(|value| value.to_string())
-        });
+        let script = std::env::args()
+            .find_map(|a| a.strip_prefix("--script=").map(|value| value.to_string()));
         // ★`--script-after-paint=…`：推迟到第一帧上屏（`image_shown`）之后再跑。
         //   `--script` 在窗口显示**之前**执行，任何「放手瞬间 / 落定后这一帧」
         //   的时序都拿不到（探针连拍时脚本早就跑完了）。落定闪烁、GPU 淡出
@@ -40,9 +38,13 @@ impl qobject::Bridge {
 
         if let Some(deferred) = after_paint {
             let delay = std::env::args()
-                .find_map(|a| a.strip_prefix("--script-delay=").and_then(|v| v.parse::<i32>().ok()))
+                .find_map(|a| {
+                    a.strip_prefix("--script-delay=")
+                        .and_then(|v| v.parse::<i32>().ok())
+                })
                 .unwrap_or(700);
-            self.as_mut().set_pending_script(QString::from(deferred.as_str()));
+            self.as_mut()
+                .set_pending_script(QString::from(deferred.as_str()));
             self.as_mut().set_script_delay_ms(delay.max(0));
         } else if let Some(script) = script {
             self.as_mut().run_script(&script);
@@ -135,9 +137,9 @@ impl qobject::Bridge {
                 Ok(_) => self
                     .as_mut()
                     .set_status(QString::from("已在资源管理器中定位")),
-                Err(err) => self.as_mut().set_status(QString::from(
-                    format!("打开资源管理器失败：{err}").as_str(),
-                )),
+                Err(err) => self
+                    .as_mut()
+                    .set_status(QString::from(format!("打开资源管理器失败：{err}").as_str())),
             }
         }
         #[cfg(not(windows))]
@@ -293,8 +295,18 @@ fn cursor_monitor_info() -> Option<MonitorHit> {
     };
     let mut info = win::MonitorInfoEx {
         cb_size: std::mem::size_of::<win::MonitorInfoEx>() as u32,
-        rc_monitor: win::Rect { left: 0, top: 0, right: 0, bottom: 0 },
-        rc_work: win::Rect { left: 0, top: 0, right: 0, bottom: 0 },
+        rc_monitor: win::Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        rc_work: win::Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
         dw_flags: 0,
         sz_device: [0; 32],
     };
@@ -332,7 +344,11 @@ fn cursor_monitor_info() -> Option<MonitorHit> {
             let name = String::from_utf16_lossy(&dd.device_string)
                 .trim_end_matches('\0')
                 .to_string();
-            if name.is_empty() { gdi.clone() } else { name }
+            if name.is_empty() {
+                gdi.clone()
+            } else {
+                name
+            }
         }
     };
     Some(MonitorHit {

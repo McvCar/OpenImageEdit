@@ -201,7 +201,9 @@ impl Occupancy {
     /// 某一行在列带 `[x0, x1)` 内是否有不透明像素。
     fn row_hit(&self, iy: usize, xa: usize, xb: usize) -> bool {
         let row = self.width;
-        self.cells[iy * row + xa..iy * row + xb].iter().any(|v| *v != 0)
+        self.cells[iy * row + xa..iy * row + xb]
+            .iter()
+            .any(|v| *v != 0)
     }
 
     /// 某个矩形内被占的像素数（用于「这块真的空着吗」的复核）。
@@ -215,7 +217,10 @@ impl Occupancy {
             let Some(iy) = self.row_at(gy) else { continue };
             for gx in x0..x1 {
                 let ix = gx - self.x0;
-                if ix >= 0 && (ix as usize) < self.width && self.cells[iy * self.width + ix as usize] != 0 {
+                if ix >= 0
+                    && (ix as usize) < self.width
+                    && self.cells[iy * self.width + ix as usize] != 0
+                {
                     n += 1;
                 }
             }
@@ -488,9 +493,15 @@ pub fn hole_rects(img: &RgbaImage, threshold: u8, limit: usize) -> Vec<(u32, u32
             let xm = x0 + (x1 - x0) / 2;
             // 五采样：只要有一个点不透明就当墙（保守：宁可洞小一点，也不要
             // 把墙旁边那点透明像素算成洞，让参考线飘在半空）。
-            let wall = [(xm, ym), (x0, y0), (x1 - 1, y0), (x0, y1 - 1), (x1 - 1, y1 - 1)]
-                .iter()
-                .any(|&(px, py)| alpha_at(raw, iw, px, py) >= threshold);
+            let wall = [
+                (xm, ym),
+                (x0, y0),
+                (x1 - 1, y0),
+                (x0, y1 - 1),
+                (x1 - 1, y1 - 1),
+            ]
+            .iter()
+            .any(|&(px, py)| alpha_at(raw, iw, px, py) >= threshold);
             let idx = (gy * gw + gx) as usize;
             cell[idx] = if wall { 1 } else { 2 };
             any_clear |= !wall;
@@ -579,12 +590,10 @@ fn refine_hole(
         return rough;
     }
     // 某列在行带里有没有透明像素。
-    let col_clear = |x: u32, ya: u32, yb: u32| {
-        (ya..yb).any(|y| alpha_at(raw, iw, x, y) < threshold)
-    };
-    let row_clear = |y: u32, xa: u32, xb: u32| {
-        (xa..xb).any(|x| alpha_at(raw, iw, x, y) < threshold)
-    };
+    let col_clear =
+        |x: u32, ya: u32, yb: u32| (ya..yb).any(|y| alpha_at(raw, iw, x, y) < threshold);
+    let row_clear =
+        |y: u32, xa: u32, xb: u32| (xa..xb).any(|x| alpha_at(raw, iw, x, y) < threshold);
     // 左 / 右：从粗框往里收，第一条「有透明像素」的列就是洞壁后的第一列。
     let la = x0.saturating_sub(pad);
     let lb = (x1 + pad).min(iw);
@@ -621,14 +630,7 @@ pub fn image_holes(
         .into_iter()
         .filter(|r| r.2 as f64 >= min_side && r.3 as f64 >= min_side)
         .take(limit)
-        .map(|(x, y, w, h)| {
-            (
-                ox + x as f64,
-                oy + y as f64,
-                w as f64,
-                h as f64,
-            )
-        })
+        .map(|(x, y, w, h)| (ox + x as f64, oy + y as f64, w as f64, h as f64))
         .collect()
 }
 
@@ -657,11 +659,7 @@ pub fn layer_holes(
     let mut out = Vec::with_capacity(rects.len().min(limit));
     match r.transform.as_ref() {
         Some(t) => {
-            if !t.is_affine()
-                || t.rotation.abs() > 1e-6
-                || t.skew.0 != 0.0
-                || t.skew.1 != 0.0
-            {
+            if !t.is_affine() || t.rotation.abs() > 1e-6 || t.skew.0 != 0.0 || t.skew.1 != 0.0 {
                 return Vec::new();
             }
             let m = t.matrix();
@@ -764,7 +762,12 @@ pub fn alpha_bbox(img: &RgbaImage, threshold: u8) -> Option<(u32, u32, u32, u32)
             }
         }
     }
-    Some((exact.0, exact.1, exact.2 - exact.0 + 1, exact.3 - exact.1 + 1))
+    Some((
+        exact.0,
+        exact.1,
+        exact.2 - exact.0 + 1,
+        exact.3 - exact.1 + 1,
+    ))
 }
 
 #[cfg(test)]
@@ -817,7 +820,10 @@ mod tests {
         let occ = occ_with(&img, (0.0, 0.0, 200.0, 100.0));
         let g = gaps_x(&occ, 45.0, 55.0);
         // 窗口两端也各算一条（无墙）
-        let mid = g.iter().find(|g| g.start == 40.0).expect("应有 40..120 的空窗");
+        let mid = g
+            .iter()
+            .find(|g| g.start == 40.0)
+            .expect("应有 40..120 的空窗");
         assert_eq!(mid.end, 120.0);
         assert!(mid.left_wall && mid.right_wall);
     }
@@ -998,4 +1004,3 @@ mod tests {
         assert!(layer_holes(&l, ALPHA_THRESHOLD, 120.0, 4).is_empty());
     }
 }
-

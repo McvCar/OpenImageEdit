@@ -212,10 +212,7 @@ impl SelectionMask {
                 }
             }
         }
-        Self {
-            bounds: r,
-            alpha,
-        }
+        Self { bounds: r, alpha }
     }
 
     /// 扫描线奇偶填充。取样规则与 `Selection::contains` 的射线法一致
@@ -427,7 +424,11 @@ impl SelectionMask {
         // 单点笔迹也要落下一个圆盘，所以末点与自身组成退化线段。
         for i in 0..pen.len() {
             let (ax, ay) = pen[i];
-            let (bx, by) = if i + 1 < pen.len() { pen[i + 1] } else { pen[i] };
+            let (bx, by) = if i + 1 < pen.len() {
+                pen[i + 1]
+            } else {
+                pen[i]
+            };
             let lx0 = ((ax.min(bx).floor() as i32) - r).max(px0);
             let lx1 = ((ax.max(bx).ceil() as i32) + r).min(px1);
             let ly0 = ((ay.min(by).floor() as i32) - r).max(py0);
@@ -629,11 +630,7 @@ impl SelectionMask {
         // bounds 是「两框并集」，结果却可能远小于它（减选 / 相交尤甚）。
         // 不收紧的话，QML 侧按 bounds 显示的尺寸徽标会是错的（蚂蚁线本身
         // 走 alpha，不受影响，于是更难看懂）。
-        Self {
-            bounds: b,
-            alpha,
-        }
-        .crop_to_content()
+        Self { bounds: b, alpha }.crop_to_content()
     }
 
     pub fn union(&self, other: &Self) -> Self {
@@ -696,7 +693,11 @@ impl SelectionMask {
                 let sx = ((x as f32 + 0.5) / w as f32) * sw as f32 - 0.5;
                 let v = self.sample_bilinear(sx, sy);
                 alpha[y * w + x] = if binary {
-                    if v >= 128 { 255 } else { 0 }
+                    if v >= 128 {
+                        255
+                    } else {
+                        0
+                    }
                 } else {
                     v
                 };
@@ -742,7 +743,10 @@ impl SelectionMask {
         }
         let m = (k as f32 / 2.0).ceil() as i32 + 1;
         let b = self.bounds;
-        let (w, h) = ((b.width as i32 + 2 * m) as usize, (b.height as i32 + 2 * m) as usize);
+        let (w, h) = (
+            (b.width as i32 + 2 * m) as usize,
+            (b.height as i32 + 2 * m) as usize,
+        );
         let bw = b.width as usize;
         let bh = b.height as usize;
         let mut inside = vec![false; w * h];
@@ -1586,8 +1590,14 @@ mod tests {
         let mask = SelectionMask::rect(Rect::new(0, 0, 11, 24));
         let paths = mask.outline(2);
         assert_eq!(paths.len(), 1);
-        let max_x = paths[0].iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
-        let max_y = paths[0].iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        let max_x = paths[0]
+            .iter()
+            .map(|p| p.0)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let max_y = paths[0]
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::NEG_INFINITY, f32::max);
         assert_eq!(max_x, 11.0, "右边界必须 clamp 到真实宽 11，不能是 12");
         assert_eq!(max_y, 24.0);
         // 偶数宽高（step 整数倍）不受影响。
@@ -2006,7 +2016,11 @@ mod tests {
         );
         assert_eq!(far.area(), 800);
         // grow=2 只能长出笔迹外两圈，远小于整块红区。
-        assert!(short.area() > 0 && short.area() < 200, "area={}", short.area());
+        assert!(
+            short.area() > 0 && short.area() < 200,
+            "area={}",
+            short.area()
+        );
         assert!(short.bounds.width < 20);
     }
 

@@ -68,8 +68,14 @@ pub(crate) fn transform_document(doc: &mut Document, transform: Transform) {
     // 背景层：图像按 `base` 语义旋转 / 翻转，`view` 在 base 坐标里跟着变换，
     // offset 由新的 view 反推 —— 与统一模型之前的几何完全一致。
     let base_before = Size::new(
-        doc.layers[0].image().map(|i| i.width()).unwrap_or(canvas.width),
-        doc.layers[0].image().map(|i| i.height()).unwrap_or(canvas.height),
+        doc.layers[0]
+            .image()
+            .map(|i| i.width())
+            .unwrap_or(canvas.width),
+        doc.layers[0]
+            .image()
+            .map(|i| i.height())
+            .unwrap_or(canvas.height),
     );
     doc.layers[0].ensure_baked();
     if let Some(r) = doc.layers[0].raster_mut() {
@@ -84,12 +90,7 @@ pub(crate) fn transform_document(doc: &mut Document, transform: Transform) {
     for layer in doc.layers.iter_mut().skip(1) {
         match &mut layer.content {
             LayerContent::Raster(r) => {
-                let bounds = Rect::new(
-                    r.offset.0,
-                    r.offset.1,
-                    r.image.width(),
-                    r.image.height(),
-                );
+                let bounds = Rect::new(r.offset.0, r.offset.1, r.image.width(), r.image.height());
                 let (ox, oy) = (bounds.x, bounds.y);
                 let (lw, lh) = (bounds.width as i32, bounds.height as i32);
                 // 文档级旋转 / 翻转直接改每层位图，先烘焙掉非破坏性状态。
@@ -805,4 +806,3 @@ mod affine_sample_tests {
         assert!(img.get_pixel(px, py)[3] > 0);
     }
 }
-

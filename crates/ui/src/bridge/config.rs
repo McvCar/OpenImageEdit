@@ -103,18 +103,14 @@ impl AppConfig {
                             if let Some(v) = normalize_wand(value) {
                                 cfg.sel_wand = v;
                             }
-                        },
+                        }
                         "sel_quick" => {
                             if let Some(v) = normalize_quick(value) {
                                 cfg.sel_quick = v;
                             }
-                        },
-                        "paint_spec" if !value.is_empty() => {
-                            cfg.paint_spec = value.to_string()
                         }
-                        "transform_panel_visible" => {
-                            cfg.transform_panel_visible = value == "true"
-                        }
+                        "paint_spec" if !value.is_empty() => cfg.paint_spec = value.to_string(),
+                        "transform_panel_visible" => cfg.transform_panel_visible = value == "true",
                         "show_guides" => cfg.show_guides = value != "false",
                         "snap_enabled" => cfg.snap_enabled = value != "false",
                         "layer_scroll_speed" => {
@@ -169,8 +165,19 @@ pub(in crate::bridge) fn normalize_wand(spec: &str) -> Option<String> {
     let tol: i32 = it.next()?.trim().parse().ok()?;
     let contig = it.next().unwrap_or("1").trim();
     let all = it.next().unwrap_or("1").trim();
-    let flag = |s: &str| if s == "1" || s.eq_ignore_ascii_case("true") { 1 } else { 0 };
-    Some(format!("{},{},{}", tol.clamp(0, 255), flag(contig), flag(all)))
+    let flag = |s: &str| {
+        if s == "1" || s.eq_ignore_ascii_case("true") {
+            1
+        } else {
+            0
+        }
+    };
+    Some(format!(
+        "{},{},{}",
+        tol.clamp(0, 255),
+        flag(contig),
+        flag(all)
+    ))
 }
 
 /// 把 `笔刷,容差,扩散,取样全部图层,自动增强` 规范化成 "24,40,160,1,1"。
@@ -179,7 +186,13 @@ pub(in crate::bridge) fn normalize_quick(spec: &str) -> Option<String> {
     let radius: i32 = it.next()?.trim().parse().ok()?;
     let tol: i32 = it.next().unwrap_or("40").trim().parse().ok()?;
     let grow: i32 = it.next().unwrap_or("160").trim().parse().ok()?;
-    let flag = |s: &str| if s == "1" || s.eq_ignore_ascii_case("true") { 1 } else { 0 };
+    let flag = |s: &str| {
+        if s == "1" || s.eq_ignore_ascii_case("true") {
+            1
+        } else {
+            0
+        }
+    };
     let all = flag(it.next().unwrap_or("1").trim());
     let enhance = flag(it.next().unwrap_or("1").trim());
     Some(format!(

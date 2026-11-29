@@ -35,9 +35,7 @@ const ANNOTATION_GROUP_KEYWORDS: &[&str] = &["标注", "备注", "注释", "批�
 
 fn is_annotation_name(name: &str) -> bool {
     let name = name.trim();
-    ANNOTATION_GROUP_KEYWORDS
-        .iter()
-        .any(|kw| name.contains(kw))
+    ANNOTATION_GROUP_KEYWORDS.iter().any(|kw| name.contains(kw))
 }
 
 /// Whether any ancestor group of a layer is an annotation folder.

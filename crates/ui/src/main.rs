@@ -18,7 +18,6 @@ fn elapsed_ms() -> i64 {
         .unwrap_or(-1)
 }
 
-
 /// Best-effort Per-Monitor V2 DPI awareness, called before any window exists.
 ///
 /// The embedded manifest (assets/app.manifest) is what normally pins this, and
@@ -38,9 +37,9 @@ fn force_per_monitor_v2() {
     }
     const PER_MONITOR_AWARE_V2: i32 = -4;
     // `false` here means "already aware via the manifest", not "DPI broken".
-    let forced = unsafe {
-        SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2 as *const std::ffi::c_void)
-    } != 0;
+    let forced =
+        unsafe { SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2 as *const std::ffi::c_void) }
+            != 0;
     println!(
         "{{\"phase\":\"ui\",\"event\":\"dpi-awareness\",\"forced-by-api\":{}}}",
         forced
@@ -210,7 +209,10 @@ fn main() {
                         _ => s.push(c),
                     }
                 }
-                eprintln!("{{\"phase\":\"ui\",\"error\":\"qml-load-failed\",\"detail\":\"{}\"}}", s);
+                eprintln!(
+                    "{{\"phase\":\"ui\",\"error\":\"qml-load-failed\",\"detail\":\"{}\"}}",
+                    s
+                );
                 std::process::exit(2);
             })
             .release();
@@ -218,7 +220,9 @@ fn main() {
 
     if let Some(engine) = engine.as_mut() {
         if is_batch_rename {
-            engine.load(&QUrl::from("qrc:/qt/qml/com/imageedit/qml/RenameWindow.qml"));
+            engine.load(&QUrl::from(
+                "qrc:/qt/qml/com/imageedit/qml/RenameWindow.qml",
+            ));
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/imageedit/qml/main.qml"));
         }

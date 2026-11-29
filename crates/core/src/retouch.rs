@@ -192,14 +192,9 @@ pub fn spot_heal(img: &RgbaImage, stroke: &StrokeMask, strength: f32) -> Option<
     if rect.width == 0 || rect.height == 0 {
         return None;
     }
-    let mut out = image::imageops::crop_imm(
-        img,
-        rect.x as u32,
-        rect.y as u32,
-        rect.width,
-        rect.height,
-    )
-    .to_image();
+    let mut out =
+        image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
+            .to_image();
 
     // 16 个方向，cos/sin 预先算好。
     let dirs: Vec<(f32, f32)> = (0..16)
@@ -258,12 +253,7 @@ pub fn spot_heal(img: &RgbaImage, stroke: &StrokeMask, strength: f32) -> Option<
 }
 
 /// 取样块与目标块的明暗 / 色彩差（逐通道均值），环带里逐像素比较。
-fn ring_offset(
-    img: &RgbaImage,
-    stroke: &StrokeMask,
-    delta: (i32, i32),
-    rect: Rect,
-) -> [f32; 3] {
+fn ring_offset(img: &RgbaImage, stroke: &StrokeMask, delta: (i32, i32), rect: Rect) -> [f32; 3] {
     let mut sum = [0f32; 3];
     let mut n = 0f32;
     for y in rect.y..rect.bottom() {
@@ -319,14 +309,9 @@ pub fn heal_clone(
         return None;
     }
     let off = ring_offset(img, stroke, delta, rect);
-    let mut out = image::imageops::crop_imm(
-        img,
-        rect.x as u32,
-        rect.y as u32,
-        rect.width,
-        rect.height,
-    )
-    .to_image();
+    let mut out =
+        image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
+            .to_image();
     for y in 0..rect.height as i32 {
         for x in 0..rect.width as i32 {
             let (ix, iy) = (rect.x + x, rect.y + y);
@@ -345,7 +330,11 @@ pub fn heal_clone(
                 src[3],
             ];
             let t = (cov as f32 / 255.0) * strength.clamp(0.0, 1.0);
-            out.put_pixel(x as u32, y as u32, image::Rgba(mix_keep_alpha(dst, matched, t)));
+            out.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgba(mix_keep_alpha(dst, matched, t)),
+            );
         }
     }
     Some(Patch { rect, image: out })
@@ -386,7 +375,12 @@ pub fn patch_fill(
         }
     }
     if feather > 0 {
-        cov = box_blur(&cov, rect.width as usize, rect.height as usize, feather as usize);
+        cov = box_blur(
+            &cov,
+            rect.width as usize,
+            rect.height as usize,
+            feather as usize,
+        );
     }
     // 环带明暗差：用选区内部的像素与样本比较（区域外的像素往往和区域内容
     // 不同，用它算偏移会让修补结果整体偏色）。
@@ -418,14 +412,9 @@ pub fn patch_fill(
         [0.0; 3]
     };
 
-    let mut out = image::imageops::crop_imm(
-        img,
-        rect.x as u32,
-        rect.y as u32,
-        rect.width,
-        rect.height,
-    )
-    .to_image();
+    let mut out =
+        image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
+            .to_image();
     for y in 0..rect.height as i32 {
         for x in 0..rect.width as i32 {
             let c = cov[(y * rect.width as i32 + x) as usize];
@@ -444,7 +433,11 @@ pub fn patch_fill(
                 src[3],
             ];
             let t = c * strength.clamp(0.0, 1.0);
-            out.put_pixel(x as u32, y as u32, image::Rgba(mix_keep_alpha(dst, matched, t)));
+            out.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgba(mix_keep_alpha(dst, matched, t)),
+            );
         }
     }
     Some(Patch { rect, image: out })

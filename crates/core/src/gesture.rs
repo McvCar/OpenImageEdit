@@ -176,7 +176,10 @@ pub fn solve_scale_gesture(
         if from_center {
             r = start.x + start.width - dx;
         }
-    } else if matches!(role, ScaleRole::EdgeE | ScaleRole::CornerNE | ScaleRole::CornerSE) {
+    } else if matches!(
+        role,
+        ScaleRole::EdgeE | ScaleRole::CornerNE | ScaleRole::CornerSE
+    ) {
         r = start.x + start.width + dx;
         if from_center {
             l = start.x - dx;
@@ -187,7 +190,10 @@ pub fn solve_scale_gesture(
         if from_center {
             b = start.y + start.height - dy;
         }
-    } else if matches!(role, ScaleRole::EdgeS | ScaleRole::CornerSW | ScaleRole::CornerSE) {
+    } else if matches!(
+        role,
+        ScaleRole::EdgeS | ScaleRole::CornerSW | ScaleRole::CornerSE
+    ) {
         b = start.y + start.height + dy;
         if from_center {
             t = start.y - dy;
@@ -267,10 +273,7 @@ pub fn apply_ratio_snap(
     ady: f64,
     from_center: bool,
 ) -> RatioSnap {
-    let none = RatioSnap {
-        rect,
-        axis: None,
-    };
+    let none = RatioSnap { rect, axis: None };
     let (w, h) = (rect.width.max(1.0), rect.height.max(1.0));
     if !adx.is_finite() || !ady.is_finite() || (adx == 0.0 && ady == 0.0) {
         return none;
@@ -334,7 +337,11 @@ pub fn apply_ratio_snap(
 
     RatioSnap {
         rect: RectF::new(x, y, nw, nh),
-        axis: Some(if use_x { RatioSnapAxis::X } else { RatioSnapAxis::Y }),
+        axis: Some(if use_x {
+            RatioSnapAxis::X
+        } else {
+            RatioSnapAxis::Y
+        }),
     }
 }
 
@@ -361,7 +368,12 @@ mod tests {
 
         let r = solve(ScaleRole::CornerSE, 80.0, 10.0, true, false, false);
         let ar = 2.0;
-        assert!((r.width / r.height - ar).abs() < 1e-9, "w={} h={}", r.width, r.height);
+        assert!(
+            (r.width / r.height - ar).abs() < 1e-9,
+            "w={} h={}",
+            r.width,
+            r.height
+        );
         // 锁比例后仍是向外扩：右下方向。
         assert!(r.width > 200.0 && r.height > 100.0);
     }
@@ -473,7 +485,13 @@ mod tests {
     #[test]
     fn ratio_snap_keeps_aspect_and_anchor() {
         // 240×120（ar=2），右下角拖动，吸附把右缘再推 +6。
-        let r = apply_ratio_snap(RectF::new(40.0, 30.0, 240.0, 120.0), ScaleRole::CornerSE, 6.0, 0.0, false);
+        let r = apply_ratio_snap(
+            RectF::new(40.0, 30.0, 240.0, 120.0),
+            ScaleRole::CornerSE,
+            6.0,
+            0.0,
+            false,
+        );
         let (rect, axis) = (r.rect, r.axis);
         assert_eq!(axis, Some(RatioSnapAxis::X));
         assert!((rect.width - 246.0).abs() < 1e-9, "{rect:?}");
@@ -486,7 +504,13 @@ mod tests {
     #[test]
     fn ratio_snap_prefers_the_closer_axis() {
         // 两轴都有修正时取位移小的那条（更近的参考线），不再两轴各改一半。
-        let r = apply_ratio_snap(RectF::new(40.0, 30.0, 240.0, 120.0), ScaleRole::CornerSE, 7.0, -2.0, false);
+        let r = apply_ratio_snap(
+            RectF::new(40.0, 30.0, 240.0, 120.0),
+            ScaleRole::CornerSE,
+            7.0,
+            -2.0,
+            false,
+        );
         assert_eq!(r.axis, Some(RatioSnapAxis::Y));
         assert!((r.rect.height - 118.0).abs() < 1e-9, "{:?}", r.rect);
         assert!((r.rect.width - 236.0).abs() < 1e-9, "{:?}", r.rect);
@@ -498,7 +522,13 @@ mod tests {
     #[test]
     fn ratio_snap_anchors_west_and_north_edges() {
         // 左上角拖动：吸附把西缘再推 +4 → 右 / 下缘固定。
-        let r = apply_ratio_snap(RectF::new(40.0, 30.0, 240.0, 120.0), ScaleRole::CornerNW, 4.0, 0.0, false);
+        let r = apply_ratio_snap(
+            RectF::new(40.0, 30.0, 240.0, 120.0),
+            ScaleRole::CornerNW,
+            4.0,
+            0.0,
+            false,
+        );
         assert_eq!(r.axis, Some(RatioSnapAxis::X));
         assert!((r.rect.width - 236.0).abs() < 1e-9, "{:?}", r.rect);
         assert!((r.rect.right() - 280.0).abs() < 1e-6, "{:?}", r.rect);
@@ -507,7 +537,13 @@ mod tests {
 
     #[test]
     fn ratio_snap_from_center_stays_centered() {
-        let r = apply_ratio_snap(RectF::new(40.0, 30.0, 240.0, 120.0), ScaleRole::CornerSE, 8.0, 0.0, true);
+        let r = apply_ratio_snap(
+            RectF::new(40.0, 30.0, 240.0, 120.0),
+            ScaleRole::CornerSE,
+            8.0,
+            0.0,
+            true,
+        );
         let rect = r.rect;
         assert!((rect.width - 248.0).abs() < 1e-9);
         assert!((rect.width / rect.height - 2.0).abs() < 1e-9);
@@ -517,7 +553,13 @@ mod tests {
     #[test]
     fn ratio_snap_gives_up_when_it_would_collapse() {
         // 缩到 1px 以下就整条放弃：不能为了贴线把尺寸吸没。
-        let r = apply_ratio_snap(RectF::new(40.0, 30.0, 4.0, 2.0), ScaleRole::CornerNW, 10.0, 0.0, false);
+        let r = apply_ratio_snap(
+            RectF::new(40.0, 30.0, 4.0, 2.0),
+            ScaleRole::CornerNW,
+            10.0,
+            0.0,
+            false,
+        );
         assert_eq!(r.axis, None);
         assert!((r.rect.width - 4.0).abs() < 1e-9);
     }

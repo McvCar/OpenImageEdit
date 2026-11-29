@@ -50,6 +50,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # 本地与 CI 共用同一个入口；任何 FAIL 都以非零码退出。
+      # 覆盖：fmt / clippy（基线比对，阻止新增告警）/ 桥 API 声明 /
+      # QML 注册清单 / 文件预算冻结 / 根目录产物卫生。
+      - name: Static checks
+        run: python scripts/ci_gate.py
+
       - name: Test
         run: cargo test --workspace
 

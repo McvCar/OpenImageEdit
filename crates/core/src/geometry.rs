@@ -123,10 +123,7 @@ impl Selection {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         match self {
             Selection::Rect(r) => {
-                x >= r.x as f32
-                    && y >= r.y as f32
-                    && x < r.right() as f32
-                    && y < r.bottom() as f32
+                x >= r.x as f32 && y >= r.y as f32 && x < r.right() as f32 && y < r.bottom() as f32
             }
             Selection::Ellipse(r) => {
                 if r.is_empty() {
@@ -167,4 +164,3 @@ impl Selection {
 // time. They never touch pixels until composition, so adding / moving /
 // restyling one is cheap and fully undoable. Coordinates are canvas-space
 // f32; stroke widths are image pixels at full resolution.
-

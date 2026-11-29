@@ -88,10 +88,7 @@ impl BlendMode {
 
     /// 与 [`BlendMode::from_index`] 互逆。
     pub fn index(self) -> i32 {
-        BLEND_MODES
-            .iter()
-            .position(|m| *m == self)
-            .unwrap_or(0) as i32
+        BLEND_MODES.iter().position(|m| *m == self).unwrap_or(0) as i32
     }
 
     pub fn count() -> i32 {
@@ -448,7 +445,11 @@ fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
     // the rank-ordered values into it and remapping afterwards scrambles any
     // colour whose channels are not already ascending (pure green became blue).
     let mut idx = [0usize, 1, 2];
-    idx.sort_by(|a, b| c[*a].partial_cmp(&c[*b]).unwrap_or(std::cmp::Ordering::Equal));
+    idx.sort_by(|a, b| {
+        c[*a]
+            .partial_cmp(&c[*b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let (lo, mid, hi) = (idx[0], idx[1], idx[2]);
     let (cmin, cmid, cmax) = (c[lo], c[mid], c[hi]);
     let mut res = [0.0f32; 3];
@@ -659,19 +660,34 @@ mod tests {
 
     #[test]
     fn normal_mode_is_unchanged() {
-        assert_eq!(over([10, 20, 30], [200, 100, 50], BlendMode::Normal), [200, 100, 50]);
+        assert_eq!(
+            over([10, 20, 30], [200, 100, 50], BlendMode::Normal),
+            [200, 100, 50]
+        );
     }
 
     #[test]
     fn multiply_darkens_and_screen_lightens() {
-        assert_eq!(over([255, 128, 0], [128, 128, 128], BlendMode::Multiply), [128, 64, 0]);
-        assert_eq!(over([0, 128, 255], [128, 128, 128], BlendMode::Screen), [128, 192, 255]);
+        assert_eq!(
+            over([255, 128, 0], [128, 128, 128], BlendMode::Multiply),
+            [128, 64, 0]
+        );
+        assert_eq!(
+            over([0, 128, 255], [128, 128, 128], BlendMode::Screen),
+            [128, 192, 255]
+        );
     }
 
     #[test]
     fn linear_dodge_adds_and_clamps() {
-        assert_eq!(over([100, 10, 0], [100, 10, 0], BlendMode::LinearDodge), [200, 20, 0]);
-        assert_eq!(over([200, 0, 0], [200, 0, 0], BlendMode::LinearDodge), [255, 0, 0]);
+        assert_eq!(
+            over([100, 10, 0], [100, 10, 0], BlendMode::LinearDodge),
+            [200, 20, 0]
+        );
+        assert_eq!(
+            over([200, 0, 0], [200, 0, 0], BlendMode::LinearDodge),
+            [255, 0, 0]
+        );
     }
 
     /// 溶解：半透明区域按坐标抖动成二值，覆盖率约等于 alpha。
@@ -695,45 +711,102 @@ mod tests {
         // 亮光：源色 192(0.753) 走颜色减淡（2×(0.753-0.5)=0.506），
         // 底 128(0.502) → 0.502/0.494 超过 1 → 白；源色 64(0.251) 走颜色加深，
         // 底 200(0.784) → 1-min(1, 0.216/0.502) = 0.569 → 145。
-        assert_eq!(over([128, 128, 128], [192, 192, 192], BlendMode::VividLight), [255, 255, 255]);
-        assert_eq!(over([200, 200, 200], [64, 64, 64], BlendMode::VividLight), [145, 145, 145]);
+        assert_eq!(
+            over([128, 128, 128], [192, 192, 192], BlendMode::VividLight),
+            [255, 255, 255]
+        );
+        assert_eq!(
+            over([200, 200, 200], [64, 64, 64], BlendMode::VividLight),
+            [145, 145, 145]
+        );
         // 线性光：b + 2s - 1。
-        assert_eq!(over([128, 128, 128], [192, 192, 192], BlendMode::LinearLight), [255, 255, 255]);
-        assert_eq!(over([128, 128, 128], [64, 64, 64], BlendMode::LinearLight), [1, 1, 1]);
+        assert_eq!(
+            over([128, 128, 128], [192, 192, 192], BlendMode::LinearLight),
+            [255, 255, 255]
+        );
+        assert_eq!(
+            over([128, 128, 128], [64, 64, 64], BlendMode::LinearLight),
+            [1, 1, 1]
+        );
         // 点光：暗取 min(b, 2s)，亮取 max(b, 2s-1)。
-        assert_eq!(over([128, 128, 128], [64, 64, 64], BlendMode::PinLight), [128, 128, 128]);
-        assert_eq!(over([200, 200, 200], [192, 192, 192], BlendMode::PinLight), [200, 200, 200]);
+        assert_eq!(
+            over([128, 128, 128], [64, 64, 64], BlendMode::PinLight),
+            [128, 128, 128]
+        );
+        assert_eq!(
+            over([200, 200, 200], [192, 192, 192], BlendMode::PinLight),
+            [200, 200, 200]
+        );
         // 实色混合：b + s >= 1 出白，否则出黑。
-        assert_eq!(over([100, 100, 100], [100, 100, 100], BlendMode::HardMix), [0, 0, 0]);
-        assert_eq!(over([200, 200, 200], [200, 200, 200], BlendMode::HardMix), [255, 255, 255]);
+        assert_eq!(
+            over([100, 100, 100], [100, 100, 100], BlendMode::HardMix),
+            [0, 0, 0]
+        );
+        assert_eq!(
+            over([200, 200, 200], [200, 200, 200], BlendMode::HardMix),
+            [255, 255, 255]
+        );
         // 减去 / 划分。
-        assert_eq!(over([200, 60, 0], [50, 20, 90], BlendMode::Subtract), [150, 40, 0]);
-        assert_eq!(over([64, 128, 0], [128, 64, 0], BlendMode::Divide), [128, 255, 255]);
+        assert_eq!(
+            over([200, 60, 0], [50, 20, 90], BlendMode::Subtract),
+            [150, 40, 0]
+        );
+        assert_eq!(
+            over([64, 128, 0], [128, 64, 0], BlendMode::Divide),
+            [128, 255, 255]
+        );
         // 深色 / 浅色整组取色：底 (50,200,50) 明度 138.5，源灰 (100,100,100) 明度 100。
         assert_eq!(
             over([50, 200, 50], [100, 100, 100], BlendMode::DarkerColor),
             [100, 100, 100]
         );
-        assert_eq!(over([50, 200, 50], [100, 100, 100], BlendMode::LighterColor), [50, 200, 50]);
+        assert_eq!(
+            over([50, 200, 50], [100, 100, 100], BlendMode::LighterColor),
+            [50, 200, 50]
+        );
     }
 
     /// 其余分离 / 非分离模式：同样按 W3C 公式手算（Overlay 是 HardLight
     /// 交换操作数，柔光用 pegtop，色相 / 饱和度 / 颜色 / 明度走 SetLum/SetSat）。
     #[test]
     fn remaining_layer_modes_match_the_spec_formulas() {
-        assert_eq!(over([64, 64, 64], [192, 192, 192], BlendMode::Overlay), [96, 96, 96]);
-        assert_eq!(over([64, 64, 64], [64, 64, 64], BlendMode::SoftLight), [40, 40, 40]);
-        assert_eq!(over([64, 64, 64], [64, 192, 192], BlendMode::HardLight), [32, 161, 161]);
-        assert_eq!(over([200, 60, 30], [50, 20, 90], BlendMode::Difference), [150, 40, 60]);
-        assert_eq!(over([64, 192, 128], [192, 64, 64], BlendMode::Exclusion), [160, 160, 128]);
+        assert_eq!(
+            over([64, 64, 64], [192, 192, 192], BlendMode::Overlay),
+            [96, 96, 96]
+        );
+        assert_eq!(
+            over([64, 64, 64], [64, 64, 64], BlendMode::SoftLight),
+            [40, 40, 40]
+        );
+        assert_eq!(
+            over([64, 64, 64], [64, 192, 192], BlendMode::HardLight),
+            [32, 161, 161]
+        );
+        assert_eq!(
+            over([200, 60, 30], [50, 20, 90], BlendMode::Difference),
+            [150, 40, 60]
+        );
+        assert_eq!(
+            over([64, 192, 128], [192, 64, 64], BlendMode::Exclusion),
+            [160, 160, 128]
+        );
         // 色相：取源色相 + 底色饱和度 / 明度；红底上放绿 → 绿相、红亮度。
         assert_eq!(over([255, 0, 0], [0, 255, 0], BlendMode::Hue), [0, 130, 0]);
         // 饱和度：红底取源的饱和度（灰 = 0）→ 灰；保持底色明度。
-        assert_eq!(over([255, 0, 0], [128, 128, 128], BlendMode::Saturation), [77, 77, 77]);
+        assert_eq!(
+            over([255, 0, 0], [128, 128, 128], BlendMode::Saturation),
+            [77, 77, 77]
+        );
         // 颜色：取源色 + 底色明度。绿色底放红色 → 红相、绿明度。
-        assert_eq!(over([0, 255, 0], [255, 0, 0], BlendMode::Color), [255, 106, 106]);
+        assert_eq!(
+            over([0, 255, 0], [255, 0, 0], BlendMode::Color),
+            [255, 106, 106]
+        );
         // 明度：取底色 + 源明度。绿色底放红色 → 绿相、红明度。
-        assert_eq!(over([0, 255, 0], [255, 0, 0], BlendMode::Luminosity), [0, 130, 0]);
+        assert_eq!(
+            over([0, 255, 0], [255, 0, 0], BlendMode::Luminosity),
+            [0, 130, 0]
+        );
     }
 
     #[test]

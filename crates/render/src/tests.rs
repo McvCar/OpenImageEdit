@@ -64,7 +64,8 @@ fn pasted_layer_seals_erased_hole_at_fractional_zoom() {
     let mut doc = Document::from_image(solid(600, 400, [70, 120, 200, 255]));
     for y in 100..180 {
         for x in 100..220 {
-            doc.base_image_mut().put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+            doc.base_image_mut()
+                .put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
         }
     }
     let mut pasted = Layer::new("pasted", solid(120, 80, [70, 120, 200, 255]));
@@ -98,7 +99,8 @@ fn pasted_layer_seals_hole_when_offset_and_size_fractions_carry() {
     let mut doc = Document::from_image(solid(1024, 1536, [100, 120, 110, 255]));
     for y in 300..400 {
         for x in 400..500 {
-            doc.base_image_mut().put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+            doc.base_image_mut()
+                .put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
         }
     }
     let mut pasted = Layer::new("pasted", solid(100, 100, [100, 120, 110, 255]));
@@ -174,8 +176,7 @@ fn content_geometry_uses_round_not_cover_box() {
     }
 
     // 100% 档：sx=1，floor/ceil/round 全一致，pad=0，行为不变。
-    let (cw1, ch1, pl1, pt1) =
-        PreviewComposer::preview_content_size((100, 50), (60, 40), 1.0, 1.0);
+    let (cw1, ch1, pl1, pt1) = PreviewComposer::preview_content_size((100, 50), (60, 40), 1.0, 1.0);
     assert_eq!((cw1, ch1, pl1, pt1), (60, 40, 0, 0));
 }
 
@@ -195,22 +196,33 @@ fn content_alpha_bbox_matches_cover_box_at_20pct() {
     let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0u32, 0u32);
     for (x, y, p) in out.enumerate_pixels() {
         if p.0[3] > 0 {
-            x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x); y1 = y1.max(y);
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
         }
     }
     // 覆盖框 = QML layerCoverBox / GEOM boxpx 的口径（floor 起点 + 固定宽）。
     let s = 0.2f64;
     let (bx, by, bw, bh) = PreviewComposer::preview_dst((101, 93), (560, 400), s, s);
-    assert_eq!((x0 as i32, y0 as i32), (bx, by),
-               "内容起点必须等于覆盖框起点（QML 框同口径）");
+    assert_eq!(
+        (x0 as i32, y0 as i32),
+        (bx, by),
+        "内容起点必须等于覆盖框起点（QML 框同口径）"
+    );
     // 该测试背景是 RgbaImage::new（全透明）→ 没有「不透明图上的挖洞」，
     // base_has_hole=false → seal=0，内容严格贴合覆盖框（原有契约不变）。
     // 只有从大面积不透明图上挖洞（用户 56% 场景）才 +1 盖住分数边界。
     let (ex, ey) = PreviewComposer::seal_extra(s, s, false);
     assert_eq!((ex, ey), (0, 0));
-    assert_eq!((x1 as i32, y1 as i32),
-               (bx + bw as i32 - 1 + ex as i32, by + bh as i32 - 1 + ey as i32),
-               "内容末像素必须严格贴合覆盖框终点-1");
+    assert_eq!(
+        (x1 as i32, y1 as i32),
+        (
+            bx + bw as i32 - 1 + ex as i32,
+            by + bh as i32 - 1 + ey as i32
+        ),
+        "内容末像素必须严格贴合覆盖框终点-1"
+    );
 }
 
 #[test]
@@ -240,8 +252,13 @@ fn cover_box_width_is_constant_across_nudge_at_45pct() {
     for off in 100..139 {
         let (xa, _, wa, _) = PreviewComposer::preview_dst((off, 50), size, S, S);
         let (xb, _, wb, _) = PreviewComposer::preview_dst((off + 1, 50), size, S, S);
-        assert_eq!(xb - xa, (xb + wb as i32) - (xa + wa as i32),
-                   "offset={}→{} 左右边缘位移不同步（单边伸缩）", off, off + 1);
+        assert_eq!(
+            xb - xa,
+            (xb + wb as i32) - (xa + wa as i32),
+            "offset={}→{} 左右边缘位移不同步（单边伸缩）",
+            off,
+            off + 1
+        );
     }
 }
 
@@ -302,7 +319,11 @@ fn preview_respects_clipping_mask() {
     // 1:1 时预览必须与 flatten（保存/保真口径）逐像素一致。
     let preview = PreviewComposer::new().composite(&doc, doc.canvas);
     let flat = doc.flatten_in_doc_space();
-    assert_eq!(preview.as_raw(), flat.as_raw(), "预览与 flatten 的剪贴结果不一致");
+    assert_eq!(
+        preview.as_raw(),
+        flat.as_raw(),
+        "预览与 flatten 的剪贴结果不一致"
+    );
 }
 
 /// 图层蒙版必须在「预览合成」里生效，且 1:1 时与 flatten 逐字节一致。
@@ -457,7 +478,11 @@ fn preview_clip_base_uses_content_shape_not_baked_effects() {
         [255, 0, 0, 255],
         "描边带里漏进了剪贴内容"
     );
-    assert_eq!(preview.get_pixel(7, 7).0, [0, 0, 255, 255], "内容形状内应是剪贴层");
+    assert_eq!(
+        preview.get_pixel(7, 7).0,
+        [0, 0, 255, 255],
+        "内容形状内应是剪贴层"
+    );
     assert_eq!(
         preview.as_raw(),
         doc.flatten_in_doc_space().as_raw(),
@@ -466,7 +491,11 @@ fn preview_clip_base_uses_content_shape_not_baked_effects() {
 
     // 缩略预览同样只能落在内容形状里。
     let small = PreviewComposer::new().composite(&doc, Size::new(10, 10));
-    assert_eq!(small.get_pixel(2, 2).0, [255, 0, 0, 255], "缩略预览里剪贴内容溢到描边");
+    assert_eq!(
+        small.get_pixel(2, 2).0,
+        [255, 0, 0, 255],
+        "缩略预览里剪贴内容溢到描边"
+    );
 }
 
 /// 投影画在内容之外的部分要按样式自己的混合模式（PSD `Md  `）与下层混合。
@@ -520,7 +549,10 @@ fn preview_matches_flatten_for_dissolve() {
         "1:1 预览的溶解抖动图案与 flatten 不一致"
     );
 
-    let kept = flat.pixels().filter(|p| p.0[0] > 200 && p.0[3] == 255).count();
+    let kept = flat
+        .pixels()
+        .filter(|p| p.0[0] > 200 && p.0[3] == 255)
+        .count();
     let partial = flat.pixels().filter(|p| p.0[3] == 128).count();
     assert_eq!(partial, 0, "溶解不应留下半透明像素");
     assert!((90..=166).contains(&kept), "保留像素数异常: {kept}");
@@ -599,7 +631,8 @@ fn composer_cache_follows_live_drag_and_epoch_invalidation() {
 }
 
 #[test]
-fn live_scale_preview_stretches_snapshot_without_touching_doc() {        let mut doc = Document::from_image(solid(40, 40, [10, 20, 30, 255]));
+fn live_scale_preview_stretches_snapshot_without_touching_doc() {
+    let mut doc = Document::from_image(solid(40, 40, [10, 20, 30, 255]));
     let mut layer = Layer::new("dot", solid(10, 10, [255, 0, 0, 255]));
     layer.set_offset((10, 10));
     doc.add_layer(layer).unwrap();
@@ -611,14 +644,7 @@ fn live_scale_preview_stretches_snapshot_without_touching_doc() {        let mut
     // resize of the layer to 20x20 at offset (0, 0).
     let before = composer.composite(&doc, target);
     let epoch_before = doc.edit_epoch;
-    let live = composer.composite_live_scale(
-        &doc,
-        target,
-        1,
-        &snapshot,
-        Size::new(20, 20),
-        (0, 0),
-    );
+    let live = composer.composite_live_scale(&doc, target, 1, &snapshot, Size::new(20, 20), (0, 0));
 
     // The preview shows the snapshot stretched into the requested rect.
     assert_eq!(live.get_pixel(2, 2).0, [255, 0, 0, 255]);
@@ -646,12 +672,8 @@ fn adjust_preview_is_identity_neutral_and_never_touches_the_doc() {
     let target = Size::new(20, 15);
     let mut composer = PreviewComposer::new();
     let plain = composer.composite(&doc, target);
-    let neutral = composer.composite_with_adjust(
-        &doc,
-        target,
-        AdjustTarget::Base,
-        &Adjust::identity(),
-    );
+    let neutral =
+        composer.composite_with_adjust(&doc, target, AdjustTarget::Base, &Adjust::identity());
     assert_eq!(plain.as_raw(), neutral.as_raw());
     assert_eq!(doc.base_image().get_pixel(5, 5).0, [90, 120, 200, 255]);
 }
@@ -670,8 +692,7 @@ fn adjust_preview_scopes_to_base_or_layer() {
         ..Adjust::identity()
     };
     // Base scope: the far corner brightens, the layer stays as it was.
-    let base_adjusted =
-        composer.composite_with_adjust(&doc, target, AdjustTarget::Base, &brighter);
+    let base_adjusted = composer.composite_with_adjust(&doc, target, AdjustTarget::Base, &brighter);
     assert!(base_adjusted.get_pixel(30, 20).0[0] > 100);
     assert_eq!(base_adjusted.get_pixel(2, 2).0, [150, 150, 150, 255]);
 
@@ -714,21 +735,27 @@ fn straighten_does_not_amplify_low_alpha_edge_to_white() {
     // 除以 a=1 会放大成 (0,255,255) —— QML smooth 缩放时污染邻居成白线。
     // 修复后 a<16 用下限除数 16，边像素 RGB 不超过 c*255/16，绝不变亮。
     let mut img = RgbaImage::new(2, 1);
-    img.put_pixel(0, 0, image::Rgba([0, 1, 1, 1]));    // 极低 alpha 预乘边
-    // straight (180,255,235)@128 的预乘值 = (90,128,118)
+    img.put_pixel(0, 0, image::Rgba([0, 1, 1, 1])); // 极低 alpha 预乘边
+                                                    // straight (180,255,235)@128 的预乘值 = (90,128,118)
     img.put_pixel(1, 0, image::Rgba([90, 128, 118, 128])); // 正常 50% 半透明
     let out = straighten_texture(&img);
     let edge = out.get_pixel(0, 0).0;
     // 边像素每通道 ≤ 1*255/16 ≈ 15，远小于 255；alpha 不变
-    assert!(edge[0] <= 16 && edge[1] <= 16 && edge[2] <= 16,
-            "低 alpha 边被放大: {:?}", edge);
+    assert!(
+        edge[0] <= 16 && edge[1] <= 16 && edge[2] <= 16,
+        "低 alpha 边被放大: {:?}",
+        edge
+    );
     assert_eq!(edge[3], 1);
     // 正常 50% 半透明仍精确还原（不受下限影响）
     let mid = out.get_pixel(1, 0).0;
-    assert!((mid[0] as i32 - 180).abs() <= 2
+    assert!(
+        (mid[0] as i32 - 180).abs() <= 2
             && (mid[1] as i32 - 255).abs() <= 2
             && (mid[2] as i32 - 235).abs() <= 2,
-            "50% 半透明还原偏差过大: {:?}", mid);
+        "50% 半透明还原偏差过大: {:?}",
+        mid
+    );
     assert_eq!(mid[3], 128);
 }
 
@@ -763,10 +790,13 @@ fn upscale_hard_edge_bleeds_rgb_not_black() {
     img.put_pixel(1, 0, image::Rgba([0, 0, 0, 0]));
     img.put_pixel(2, 0, image::Rgba([0, 0, 0, 0]));
     let out = resize_to(&img, Size::new(9, 1)); // 3 倍
-    // 透明侧（输出 x>=3）的 RGB 必须接近红，而不是 0（否则放大有黑边）。
+                                                // 透明侧（输出 x>=3）的 RGB 必须接近红，而不是 0（否则放大有黑边）。
     let edge = out.get_pixel(3, 0).0;
-    assert!(edge[0] >= 180 && edge[1] <= 60 && edge[2] <= 70,
-            "透明邻域 RGB 未 bleed 成前景红: {:?}", edge);
+    assert!(
+        edge[0] >= 180 && edge[1] <= 60 && edge[2] <= 70,
+        "透明邻域 RGB 未 bleed 成前景红: {:?}",
+        edge
+    );
     // 红块内部仍是纯红。
     let inside = out.get_pixel(0, 0).0;
     assert_eq!(inside, [200, 30, 40, 255]);

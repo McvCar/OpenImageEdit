@@ -326,7 +326,7 @@ mod tests {
         b.extend_from_slice(&0i32.to_le_bytes()); // yppm
         b.extend_from_slice(&0u32.to_le_bytes()); // clrUsed
         b.extend_from_slice(&0u32.to_le_bytes()); // clrImportant
-        // 像素按 bottom-up 写：先最后一行。
+                                                  // 像素按 bottom-up 写：先最后一行。
         for row in (0..2).rev() {
             for col in 0..2 {
                 let p = pixels_top_down[row * 2 + col];

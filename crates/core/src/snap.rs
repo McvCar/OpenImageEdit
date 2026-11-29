@@ -87,7 +87,12 @@ pub const EDGE_ALL: u8 = 0b11_1111;
 /// 一个矩形的六条吸附候选（左/中/右、上/中/下）。
 pub fn rect_candidates(x: f64, y: f64, w: f64, h: f64, owner: i32) -> Vec<SnapCandidate> {
     let (hx, hy) = (w * 0.5, h * 0.5);
-    let layer = |axis, pos, kind| SnapCandidate { axis, pos, kind, owner };
+    let layer = |axis, pos, kind| SnapCandidate {
+        axis,
+        pos,
+        kind,
+        owner,
+    };
     vec![
         layer(SnapAxis::X, x, SnapKind::LayerEdge),
         layer(SnapAxis::X, x + hx, SnapKind::LayerCenter),
@@ -100,7 +105,12 @@ pub fn rect_candidates(x: f64, y: f64, w: f64, h: f64, owner: i32) -> Vec<SnapCa
 
 /// 画布的 0 / 中心 / 末端六条线。
 pub fn canvas_candidates(w: f64, h: f64) -> Vec<SnapCandidate> {
-    let c = |axis, pos, kind| SnapCandidate { axis, pos, kind, owner: -1 };
+    let c = |axis, pos, kind| SnapCandidate {
+        axis,
+        pos,
+        kind,
+        owner: -1,
+    };
     vec![
         c(SnapAxis::X, 0.0, SnapKind::CanvasEdge),
         c(SnapAxis::X, w * 0.5, SnapKind::CanvasCenter),
@@ -153,8 +163,7 @@ fn nearest(statics: &[SnapCandidate], axis: SnapAxis, pos: f64) -> Option<(SnapC
     if statics.is_empty() {
         return None;
     }
-    let at = statics
-        .partition_point(|c| c.axis < axis || (c.axis == axis && c.pos < pos));
+    let at = statics.partition_point(|c| c.axis < axis || (c.axis == axis && c.pos < pos));
     let mut best: Option<(SnapCandidate, f64)> = None;
     for idx in [at.wrapping_sub(1), at, at + 1] {
         let Some(c) = statics.get(idx) else { continue };
@@ -167,8 +176,7 @@ fn nearest(statics: &[SnapCandidate], axis: SnapAxis, pos: f64) -> Option<(SnapC
             Some((bc, bd)) => {
                 let a = delta.abs();
                 let b = bd.abs();
-                a < b - 1e-9
-                    || (a - b).abs() <= 1e-9 && kind_rank(c.kind) < kind_rank(bc.kind)
+                a < b - 1e-9 || (a - b).abs() <= 1e-9 && kind_rank(c.kind) < kind_rank(bc.kind)
             }
         };
         if better {
@@ -243,7 +251,11 @@ pub fn solve_rect(
         }
         let axis = hit.axis;
         // 轴线跨度 = 移动对象在垂直轴方向的范围；QML 再把它延长到画布边。
-        let (from, to) = if axis == SnapAxis::X { (y, y + h) } else { (x, x + w) };
+        let (from, to) = if axis == SnapAxis::X {
+            (y, y + h)
+        } else {
+            (x, x + w)
+        };
         out.guides.push(GuideLine {
             axis,
             pos: hit.pos,
@@ -254,8 +266,16 @@ pub fn solve_rect(
         // 距离数值：吸附前移动边到目标轴的距离（实时变化，四舍五入）。
         let dist = delta.abs().round() as i64;
         out.labels.push(DistanceLabel {
-            x: if axis == SnapAxis::X { hit.pos } else { x + w * 0.5 },
-            y: if axis == SnapAxis::Y { hit.pos } else { y + h * 0.5 },
+            x: if axis == SnapAxis::X {
+                hit.pos
+            } else {
+                x + w * 0.5
+            },
+            y: if axis == SnapAxis::Y {
+                hit.pos
+            } else {
+                y + h * 0.5
+            },
             axis,
             text: format!("{dist} px"),
         });
@@ -304,9 +324,15 @@ mod tests {
         // 中心 502 距画布中心 500 只有 2px，比左边 492 的 8px 更近，取最小偏差。
         assert!((hit.dx + 2.0).abs() < 1e-6, "100% 应吸到中心 500");
         let miss = solve_rect((430.0, 10.0, 20.0, 20.0), &st, 8.0, 4.0, EDGE_ALL);
-        assert_eq!(miss.dx, 0.0, "400% 时阈值只有 2 图像像素，远处的对象不该吸附");
+        assert_eq!(
+            miss.dx, 0.0,
+            "400% 时阈值只有 2 图像像素，远处的对象不该吸附"
+        );
         let hit25 = solve_rect((498.0, 10.0, 20.0, 20.0), &st, 8.0, 0.25, EDGE_ALL);
-        assert!((hit25.dx - 2.0).abs() < 1e-6, "25% 时阈值放宽到 32 图像像素");
+        assert!(
+            (hit25.dx - 2.0).abs() < 1e-6,
+            "25% 时阈值放宽到 32 图像像素"
+        );
     }
 
     #[test]
@@ -356,7 +382,8 @@ mod tests {
     }
 
     #[test]
-    fn json_shape_is_qml_ready() {        let st = statics();
+    fn json_shape_is_qml_ready() {
+        let st = statics();
         let r = solve_rect((498.0, 398.0, 20.0, 20.0), &st, 8.0, 2.0, EDGE_ALL);
         let s = guides_json(&r, 2.0);
         assert!(s.starts_with("[{") && s.ends_with("}]"));

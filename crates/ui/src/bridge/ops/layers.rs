@@ -68,9 +68,7 @@ impl qobject::Bridge {
                 self.as_mut().refresh_preview();
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -142,12 +140,7 @@ impl qobject::Bridge {
         self.as_mut().set_layer_visible_impl(index, visible, true);
     }
 
-    fn set_layer_visible_impl(
-        mut self: Pin<&mut Self>,
-        index: i32,
-        visible: bool,
-        eye_only: bool,
-    ) {
+    fn set_layer_visible_impl(mut self: Pin<&mut Self>, index: i32, visible: bool, eye_only: bool) {
         if index < 0 {
             return;
         }
@@ -189,9 +182,7 @@ impl qobject::Bridge {
                 self.as_mut().refresh_preview();
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -210,12 +201,12 @@ impl qobject::Bridge {
             match guard.as_mut() {
                 None => Err("no document".into()),
                 Some(session) => match session.doc.remove_layer(ix) {
-                        Ok(()) => {
-                            let new_count = session.doc.layers.len();
-                            Ok(selection_after_removal(ix, new_count))
-                        }
-                        Err(e) => Err(e.to_string()),
-                    },
+                    Ok(()) => {
+                        let new_count = session.doc.layers.len();
+                        Ok(selection_after_removal(ix, new_count))
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
             }
         };
         match result {
@@ -231,9 +222,7 @@ impl qobject::Bridge {
                 self.as_mut().refresh_preview();
                 println!("{{\"phase\":\"ui\",\"event\":\"layer-deleted\",\"index\":{ix}}}");
             }
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -424,7 +413,11 @@ impl qobject::Bridge {
 
     /// 按显示行下标重命名（面板双击 / 右键菜单用，不依赖当前选中态）。
     pub fn rename_layer_at(mut self: Pin<&mut Self>, index: i32, name: &QString) {
-        let ix = if index < 0 { None } else { Some(index as usize) };
+        let ix = if index < 0 {
+            None
+        } else {
+            Some(index as usize)
+        };
         self.as_mut().rename_layer_impl(ix, name);
     }
 
@@ -629,7 +622,12 @@ impl qobject::Bridge {
                  \"visible\":{},\"canvas\":\"{}x{}\",\"boxes\":\"{boxes}\"}}",
                 session.doc.layers.len(),
                 session.doc.layers.get(ix).map(|l| l.opacity).unwrap_or(0.0),
-                session.doc.layers.get(ix).map(|l| l.visible).unwrap_or(false),
+                session
+                    .doc
+                    .layers
+                    .get(ix)
+                    .map(|l| l.visible)
+                    .unwrap_or(false),
                 session.doc.canvas.width,
                 session.doc.canvas.height
             );
@@ -1009,14 +1007,19 @@ impl qobject::Bridge {
             }
             return;
         }
-        let Some((start, start_center)) = self.session.borrow().as_ref().and_then(|s| {
-            match s.transform.as_ref() {
-                Some(TransformSession::Move { start, start_center, .. }) => {
-                    Some((*start, *start_center))
-                }
-                _ => None,
-            }
-        }) else {
+        let Some((start, start_center)) =
+            self.session
+                .borrow()
+                .as_ref()
+                .and_then(|s| match s.transform.as_ref() {
+                    Some(TransformSession::Move {
+                        start,
+                        start_center,
+                        ..
+                    }) => Some((*start, *start_center)),
+                    _ => None,
+                })
+        else {
             return;
         };
         let Some(ix) = self.selected_guard(*self.selected_layer()) else {
@@ -1100,9 +1103,7 @@ impl qobject::Bridge {
         };
         if let Some(result) = batch {
             self.as_mut().apply_layer_edit(viewport, result);
-            println!(
-                "{{\"phase\":\"ui\",\"event\":\"batch-move-end\",\"commit\":{commit}}}"
-            );
+            println!("{{\"phase\":\"ui\",\"event\":\"batch-move-end\",\"commit\":{commit}}}");
             return;
         }
         let Some((_, start, start_center)) = self

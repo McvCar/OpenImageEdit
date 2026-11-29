@@ -75,7 +75,12 @@ pub(super) fn scope_mode_name(mode: ScopeMode) -> &'static str {
 
 fn cross_group() -> bool {
     static CROSS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CROSS.get_or_init(|| std::env::var("IMAGEEDIT_PSD_ADJUST_CROSS_GROUP").ok().as_deref() == Some("1"))
+    *CROSS.get_or_init(|| {
+        std::env::var("IMAGEEDIT_PSD_ADJUST_CROSS_GROUP")
+            .ok()
+            .as_deref()
+            == Some("1")
+    })
 }
 
 /// Bake one adjustment layer's effect into the pixels of `targets`.
@@ -239,7 +244,12 @@ pub(super) fn apply_content_adjustment(
 
 fn full_alpha_adjust() -> bool {
     static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FULL.get_or_init(|| std::env::var("IMAGEEDIT_PSD_ADJUST_FULL_ALPHA").ok().as_deref() == Some("1"))
+    *FULL.get_or_init(|| {
+        std::env::var("IMAGEEDIT_PSD_ADJUST_FULL_ALPHA")
+            .ok()
+            .as_deref()
+            == Some("1")
+    })
 }
 
 /// Photoshop's brightness/contrast sliders (legacy range -100..=100).
@@ -319,7 +329,11 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [u8; 3] {
         let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
         return [v, v, v];
     }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
     let p = 2.0 * l - q;
     let f = |t: f32| -> f32 {
         let t = t.rem_euclid(1.0);

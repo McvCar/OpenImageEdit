@@ -37,7 +37,11 @@ pub(in crate::bridge) fn clipboard() -> &'static std::sync::Mutex<Option<Clip>> 
 /// not reload the texture. Generated here instead of painted in QML because
 /// the Canvas + `toDataURL` route re-enters the synchronous Immediate paint
 /// path from `onPainted` and crashes (even with a JS re-entrancy guard).
-pub(in crate::bridge) fn write_checker_tile_bmp(light: &str, dark: &str, slot: u8) -> Option<String> {
+pub(in crate::bridge) fn write_checker_tile_bmp(
+    light: &str,
+    dark: &str,
+    slot: u8,
+) -> Option<String> {
     fn parse_hex(s: &str) -> Option<[u8; 3]> {
         let s = s.strip_prefix('#')?;
         if s.len() != 6 {
@@ -72,7 +76,11 @@ pub(in crate::bridge) fn write_checker_tile_bmp(light: &str, dark: &str, slot: u
     buf.extend_from_slice(&[0; 8]);
     for gy in (0..h).rev() {
         for gx in 0..w {
-            let c = if (gx / 8) % 2 == (gy / 8) % 2 { light } else { dark };
+            let c = if (gx / 8) % 2 == (gy / 8) % 2 {
+                light
+            } else {
+                dark
+            };
             buf.extend_from_slice(&[c[2], c[1], c[0], 255]);
         }
     }
@@ -101,8 +109,9 @@ pub(in crate::bridge) fn file_url(path: &Path) -> String {
     out.push_str("file:///");
     for b in text.as_bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9'
-            | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => out.push(*b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => {
+                out.push(*b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -197,14 +206,8 @@ pub(in crate::bridge) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), S
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| format!("无法创建目录：{e}"))?;
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-    let tmp = path.with_extension(format!(
-        "{ext}.imageedit-{}.tmp",
-        std::process::id()
-    ));
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let tmp = path.with_extension(format!("{ext}.imageedit-{}.tmp", std::process::id()));
     let write = (|| -> std::io::Result<()> {
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(bytes)?;
@@ -237,8 +240,14 @@ mod psd_save_guard_tests {
     fn save_formats_are_explicit_for_every_target() {
         // The corruption bug: .psd + unwrap_or(Png) wrote PNG bytes into the
         // .psd file. Now .psd maps to SaveFormat::Psd, never to an image format.
-        assert_eq!(save_format_for_source(Path::new("D:/art/ui.psd")), SaveFormat::Psd);
-        assert_eq!(save_format_for_target(Path::new("D:/art/hand.PSD")), SaveFormat::Psd);
+        assert_eq!(
+            save_format_for_source(Path::new("D:/art/ui.psd")),
+            SaveFormat::Psd
+        );
+        assert_eq!(
+            save_format_for_target(Path::new("D:/art/hand.PSD")),
+            SaveFormat::Psd
+        );
         assert_eq!(
             save_format_for_source(Path::new("D:/art/ui.PNG")),
             SaveFormat::Image(Format::Png)
@@ -260,7 +269,10 @@ mod psd_save_guard_tests {
         let src = Path::new("D:/art/ui.psd");
         let png = Path::new("D:/art/ui.png");
         // Fully layered PSD: Ctrl+S and Save-As PSD both allowed.
-        assert_eq!(validate_save_target(src, Some(src), false, true), Ok(SaveFormat::Psd));
+        assert_eq!(
+            validate_save_target(src, Some(src), false, true),
+            Ok(SaveFormat::Psd)
+        );
         assert_eq!(
             validate_save_target(Path::new("D:/art/copy.psd"), Some(src), false, true),
             Ok(SaveFormat::Psd)
@@ -314,10 +326,7 @@ mod psd_save_guard_tests {
 
     #[test]
     fn atomic_write_replaces_existing_file_and_keeps_it_on_failure() {
-        let dir = std::env::temp_dir().join(format!(
-            "imageedit-atomic-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("imageedit-atomic-{}", std::process::id()));
         let path = dir.join("doc.psd");
         let _ = std::fs::remove_file(&path);
         atomic_write(&path, b"first").expect("create");

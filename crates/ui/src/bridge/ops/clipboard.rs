@@ -187,10 +187,7 @@ impl qobject::Bridge {
                     .collect();
                 let layers: Vec<Layer> = members.iter().map(|&i| doc.layers[i].clone()).collect();
                 let group = doc.find_group(gid as u32).cloned();
-                let name = group
-                    .as_ref()
-                    .map(|g| g.name.clone())
-                    .unwrap_or_default();
+                let name = group.as_ref().map(|g| g.name.clone()).unwrap_or_default();
                 (
                     Ok(Clip { layers, group }),
                     format!(
@@ -207,7 +204,10 @@ impl qobject::Bridge {
                         layers: vec![layer],
                         group: None,
                     }),
-                    format!("已复制图层「{}」（Ctrl+V 粘贴，可跨文档）", doc.layers[ix].name),
+                    format!(
+                        "已复制图层「{}」（Ctrl+V 粘贴，可跨文档）",
+                        doc.layers[ix].name
+                    ),
                 )
             }
         };
@@ -260,9 +260,7 @@ impl qobject::Bridge {
         }
         consume_sys_clipboard();
         *self.paste_counter.borrow_mut() = 0;
-        println!(
-            "{{\"phase\":\"ui\",\"event\":\"cut-layer\",\"index\":{ix},\"group\":{gid}}}"
-        );
+        println!("{{\"phase\":\"ui\",\"event\":\"cut-layer\",\"index\":{ix},\"group\":{gid}}}");
         self.as_mut().delete_selected_layer();
     }
 
@@ -283,7 +281,8 @@ impl qobject::Bridge {
                         Some(target) if layer_locked(&session.doc, target) => {
                             Err("图层已锁定".into())
                         }
-                        Some(target) => match session.doc.cut_selection_to_new_layer(target, &mask) {
+                        Some(target) => match session.doc.cut_selection_to_new_layer(target, &mask)
+                        {
                             Err(e) => Err(e.to_string()),
                             Ok(index) => {
                                 session.refit_if_needed(viewport);
@@ -369,14 +368,10 @@ impl qobject::Bridge {
                         // Keep the pasted layer at its copied position, clamped so
                         // part of it stays on the canvas; repeated pastes fan out.
                         let (bx, by) = layer.offset();
-                        let ox = (bx + PASTE_SHIFT * count).clamp(
-                            -(layer.img().width() as i32 - 1),
-                            canvas.width as i32 - 1,
-                        );
-                        let oy = (by + PASTE_SHIFT * count).clamp(
-                            -(layer.img().height() as i32 - 1),
-                            canvas.height as i32 - 1,
-                        );
+                        let ox = (bx + PASTE_SHIFT * count)
+                            .clamp(-(layer.img().width() as i32 - 1), canvas.width as i32 - 1);
+                        let oy = (by + PASTE_SHIFT * count)
+                            .clamp(-(layer.img().height() as i32 - 1), canvas.height as i32 - 1);
                         layer.set_offset((ox, oy));
                         layers.push(layer);
                     }
@@ -428,7 +423,10 @@ impl qobject::Bridge {
             }
             Err(message) => {
                 self.as_mut().set_status(QString::from(message.as_str()));
-                println!("{{\"phase\":\"ui\",\"event\":\"paste-failed\",\"reason\":\"{}\"}}", message);
+                println!(
+                    "{{\"phase\":\"ui\",\"event\":\"paste-failed\",\"reason\":\"{}\"}}",
+                    message
+                );
                 false
             }
         }
@@ -446,9 +444,7 @@ impl qobject::Bridge {
             self.as_mut().set_status(QString::from(
                 format!("已从剪贴板粘贴 {w}×{h} 为新图层").as_str(),
             ));
-            println!(
-                "{{\"phase\":\"ui\",\"event\":\"pasted-image\",\"w\":{w},\"h\":{h}}}"
-            );
+            println!("{{\"phase\":\"ui\",\"event\":\"pasted-image\",\"w\":{w},\"h\":{h}}}");
         }
         on
     }
@@ -456,7 +452,10 @@ impl qobject::Bridge {
     /// 把一张已解码的图片作为新图层插入**当前画布**（居中），供剪贴板粘贴
     /// 与外部拖图共用。没有文档时返回 false。不碰 session 本身、不 bump
     /// load_serial（那是「打开新文档窗口贴合」专用）。
-    pub(in crate::bridge) fn insert_image_layer(mut self: Pin<&mut Self>, image: RgbaImage) -> bool {
+    pub(in crate::bridge) fn insert_image_layer(
+        mut self: Pin<&mut Self>,
+        image: RgbaImage,
+    ) -> bool {
         let viewport = *self.viewport.borrow();
         let (w, h) = image.dimensions();
         let result: Result<usize, String> = {

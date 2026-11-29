@@ -28,7 +28,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match command {
         "startup" => Ok(()),
         "gen" => {
-            let dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("bench-data"));
+            let dir = args
+                .get(1)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("bench-data"));
             generate(&dir)
         }
         "probe" => {
@@ -114,7 +117,11 @@ fn usage() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn coldstart(mode: &str, file: Option<&str>, repeat: usize) -> Result<(), Box<dyn std::error::Error>> {
+fn coldstart(
+    mode: &str,
+    file: Option<&str>,
+    repeat: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
     let mut first = 0.0;
     let mut times = Vec::with_capacity(repeat);
@@ -269,7 +276,9 @@ fn generate(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
 fn pattern(width: u32, height: u32) -> image::RgbaImage {
     image::RgbaImage::from_fn(width, height, |x, y| {
         let base = x.wrapping_mul(7).wrapping_add(y.wrapping_mul(13));
-        let noise = x.wrapping_mul(2654435761).wrapping_add(y.wrapping_mul(40503));
+        let noise = x
+            .wrapping_mul(2654435761)
+            .wrapping_add(y.wrapping_mul(40503));
         image::Rgba([
             (base % 256) as u8,
             ((base / 3) % 256) as u8,

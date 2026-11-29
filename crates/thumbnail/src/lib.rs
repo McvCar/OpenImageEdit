@@ -21,7 +21,7 @@ use decode::{decode_psd_bytes, DecodeOptions, Decoded};
 
 pub mod ctxmenu;
 
-use windows::core::{implement, Error, GUID, HRESULT, IUnknown, Interface, PCWSTR, Result, BOOL};
+use windows::core::{implement, Error, IUnknown, Interface, Result, BOOL, GUID, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, S_OK};
 use windows::Win32::Graphics::Gdi::{
     CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP,
@@ -32,13 +32,12 @@ use windows::Win32::UI::Shell::PropertiesSystem::{
     IInitializeWithStream_Impl,
 };
 use windows::Win32::UI::Shell::{
-    IThumbnailProvider, IThumbnailProvider_Impl, WTS_ALPHATYPE, WTSAT_ARGB,
+    IThumbnailProvider, IThumbnailProvider_Impl, WTSAT_ARGB, WTS_ALPHATYPE,
 };
 /// CLSID of `ImageEdit.PsdThumbnailProvider`. Keep in sync with
 /// `installer/imageedit.nsi` (THUMB_CLSID).
 pub const CLSID_THUMB_PROVIDER_STR: &str = "{43B34785-3F16-49F5-BAB6-069B487ED407}";
-pub const CLSID_THUMB_PROVIDER: GUID =
-    GUID::from_u128(0x43b34785_3f16_49f5_bab6_069b487ed407);
+pub const CLSID_THUMB_PROVIDER: GUID = GUID::from_u128(0x43b34785_3f16_49f5_bab6_069b487ed407);
 
 /// Shell extension category for `IThumbnailProvider` (fixed by the system).
 /// NOTE: this is the *catalog* GUID from the Shell handler table (see
@@ -63,7 +62,9 @@ const MAX_DECODE_EDGE: u32 = 1024;
 
 pub(crate) fn log_line(msg: &str) {
     use std::io::Write;
-    let Ok(temp) = std::env::var("TEMP") else { return };
+    let Ok(temp) = std::env::var("TEMP") else {
+        return;
+    };
     let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -119,7 +120,8 @@ fn read_stream(stream: &IStream) -> std::result::Result<Vec<u8>, String> {
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let mut got: u32 = 0;
-        let hr = unsafe { stream.Read(buf.as_mut_ptr() as *mut _, buf.len() as u32, Some(&mut got)) };
+        let hr =
+            unsafe { stream.Read(buf.as_mut_ptr() as *mut _, buf.len() as u32, Some(&mut got)) };
         if hr.is_err() {
             return Err(format!("IStream::Read failed: {hr:?}"));
         }
@@ -310,7 +312,8 @@ fn register() -> HRESULT {
     // Same registration under SystemFileAssociations, for systems where the
     // .psd extension is re-associated by another app and ProgID lookup masks
     // the .psd\ShellEx key.
-    let sfa_path = format!(r"Software\Classes\SystemFileAssociations\.psd\ShellEx\{THUMB_SHELLEX_CATEGORY}");
+    let sfa_path =
+        format!(r"Software\Classes\SystemFileAssociations\.psd\ShellEx\{THUMB_SHELLEX_CATEGORY}");
     if let Ok((key, _)) = hkcu.create_subkey(&sfa_path) {
         let _ = key.set_value("", &CLSID_THUMB_PROVIDER_STR);
     }
@@ -319,7 +322,10 @@ fn register() -> HRESULT {
     if let Ok((key, _)) =
         hkcu.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved")
     {
-        let _ = key.set_value(CLSID_THUMB_PROVIDER_STR, &"ImageEdit PSD Thumbnail Provider");
+        let _ = key.set_value(
+            CLSID_THUMB_PROVIDER_STR,
+            &"ImageEdit PSD Thumbnail Provider",
+        );
     }
     S_OK
 }
@@ -334,12 +340,17 @@ fn unregister() -> HRESULT {
     let _ = hkcu.delete_subkey(format!(
         r"Software\Classes\CLSID\{CLSID_THUMB_PROVIDER_STR}\InprocServer32"
     ));
-    let _ = hkcu.delete_subkey(format!(r"Software\Classes\CLSID\{CLSID_THUMB_PROVIDER_STR}"));
-    let _ = hkcu.delete_subkey(format!(r"Software\Classes\.psd\ShellEx\{THUMB_SHELLEX_CATEGORY}"));
+    let _ = hkcu.delete_subkey(format!(
+        r"Software\Classes\CLSID\{CLSID_THUMB_PROVIDER_STR}"
+    ));
+    let _ = hkcu.delete_subkey(format!(
+        r"Software\Classes\.psd\ShellEx\{THUMB_SHELLEX_CATEGORY}"
+    ));
     let _ = hkcu.delete_subkey(format!(
         r"Software\Classes\SystemFileAssociations\.psd\ShellEx\{THUMB_SHELLEX_CATEGORY}"
     ));
-    if let Ok(key) = hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved")
+    if let Ok(key) =
+        hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved")
     {
         let _ = key.delete_value(CLSID_THUMB_PROVIDER_STR);
     }
@@ -409,7 +420,11 @@ fn render_thumbnail_bytes(bytes: &[u8], cx: u32) -> std::result::Result<HBITMAP,
         ((w as f64 * scale).round() as u32).clamp(1, cx),
         ((h as f64 * scale).round() as u32).clamp(1, cx),
     );
-    let thumb = if (tw, th) == (w, h) { img } else { resize_box(&img, tw, th) };
+    let thumb = if (tw, th) == (w, h) {
+        img
+    } else {
+        resize_box(&img, tw, th)
+    };
 
     create_argb_dib(&thumb)
 }
@@ -466,7 +481,8 @@ fn create_argb_dib(img: &image::RgbaImage) -> std::result::Result<HBITMAP, Strin
 
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
     let hbmp = unsafe {
-        CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).map_err(|e| e.to_string())?
+        CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+            .map_err(|e| e.to_string())?
     };
     if bits.is_null() {
         return Err("CreateDIBSection returned null bits".into());

@@ -370,10 +370,7 @@ pub fn undo_last_rename() -> RenameResult {
 }
 
 pub fn can_undo() -> bool {
-    undo_stack()
-        .lock()
-        .map(|s| !s.is_empty())
-        .unwrap_or(false)
+    undo_stack().lock().map(|s| !s.is_empty()).unwrap_or(false)
 }
 
 /// Reveals a file in Windows Explorer.
@@ -422,14 +419,34 @@ pub fn register_context_menu(enable: bool) -> bool {
         };
 
         // The pre-0.1.4 registry-verb scheme is superseded; drop it either way.
-        let _ = run_reg(&["delete", &format!(r"HKCU\Software\Classes\*\shell\{LEGACY_VERB}"), "/f"]);
-        let _ = run_reg(&["delete", &format!(r"HKCU\Software\Classes\Directory\shell\{LEGACY_VERB}"), "/f"]);
+        let _ = run_reg(&[
+            "delete",
+            &format!(r"HKCU\Software\Classes\*\shell\{LEGACY_VERB}"),
+            "/f",
+        ]);
+        let _ = run_reg(&[
+            "delete",
+            &format!(r"HKCU\Software\Classes\Directory\shell\{LEGACY_VERB}"),
+            "/f",
+        ]);
         // Same for the wrong singular MULTI_SZ key from the first 0.1.4 builds.
-        let _ = run_reg(&["delete", r"HKCU\Software\Classes\*\ShellEx\ContextMenuHandler", "/f"]);
-        let _ = run_reg(&["delete", r"HKCU\Software\Classes\Directory\ShellEx\ContextMenuHandler", "/f"]);
+        let _ = run_reg(&[
+            "delete",
+            r"HKCU\Software\Classes\*\ShellEx\ContextMenuHandler",
+            "/f",
+        ]);
+        let _ = run_reg(&[
+            "delete",
+            r"HKCU\Software\Classes\Directory\ShellEx\ContextMenuHandler",
+            "/f",
+        ]);
 
         if !enable {
-            let _ = run_reg(&["delete", &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}"), "/f"]);
+            let _ = run_reg(&[
+                "delete",
+                &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}"),
+                "/f",
+            ]);
             for slot in [
                 r"HKCU\Software\Classes\*\shellex\ContextMenuHandlers\ImageEditBatchRename",
                 r"HKCU\Software\Classes\Directory\shellex\ContextMenuHandlers\ImageEditBatchRename",
@@ -458,10 +475,35 @@ pub fn register_context_menu(enable: bool) -> bool {
         let dll = dll.to_string_lossy().to_string();
 
         let mut ok = true;
-        ok &= run_reg(&["add", &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}"), "/ve", "/d", "ImageEdit Batch Rename Menu", "/f"]);
-        ok &= run_reg(&["add", &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}\InprocServer32"), "/ve", "/d", &dll, "/f"]);
-        ok &= run_reg(&["add", &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}\InprocServer32"), "/v", "ThreadingModel", "/d", "Apartment", "/f"]);
-        for base in [r"HKCU\Software\Classes\*", r"HKCU\Software\Classes\Directory"] {
+        ok &= run_reg(&[
+            "add",
+            &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}"),
+            "/ve",
+            "/d",
+            "ImageEdit Batch Rename Menu",
+            "/f",
+        ]);
+        ok &= run_reg(&[
+            "add",
+            &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}\InprocServer32"),
+            "/ve",
+            "/d",
+            &dll,
+            "/f",
+        ]);
+        ok &= run_reg(&[
+            "add",
+            &format!(r"HKCU\Software\Classes\CLSID\{CTX_CLSID_STR}\InprocServer32"),
+            "/v",
+            "ThreadingModel",
+            "/d",
+            "Apartment",
+            "/f",
+        ]);
+        for base in [
+            r"HKCU\Software\Classes\*",
+            r"HKCU\Software\Classes\Directory",
+        ] {
             ok &= run_reg(&[
                 "add",
                 &format!(r"{base}\shellex\ContextMenuHandlers\ImageEditBatchRename"),

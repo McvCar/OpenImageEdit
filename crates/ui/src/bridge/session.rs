@@ -219,9 +219,12 @@ impl Session {
         &mut self,
     ) -> Option<(usize, (i32, i32), Option<(f64, f64)>)> {
         match self.transform.take() {
-            Some(TransformSession::Move { index, start, start_center, .. }) => {
-                Some((index, start, start_center))
-            }
+            Some(TransformSession::Move {
+                index,
+                start,
+                start_center,
+                ..
+            }) => Some((index, start, start_center)),
             other => {
                 self.transform = other;
                 None
@@ -281,19 +284,23 @@ impl Session {
                     ),
                     TransformSession::Scale(ls) => format!(
                         r#""to":[{},{}],"offset":[{},{}],"flip":[{},{}]"#,
-                        ls.to.width, ls.to.height, ls.offset.0, ls.offset.1,
-                        ls.flip.0, ls.flip.1
+                        ls.to.width, ls.to.height, ls.offset.0, ls.offset.1, ls.flip.0, ls.flip.1
                     ),
                     TransformSession::Rotate { live, frame, .. } => format!(
                         r#""base":{:.2},"delta":{:.2},"frame":{},"token":{}"#,
-                        live.base_degrees, live.last_delta,
-                        frame.is_some(), live.token
+                        live.base_degrees,
+                        live.last_delta,
+                        frame.is_some(),
+                        live.token
                     ),
                     TransformSession::Batch(b) => format!(
                         r#""bkind":{},"count":{},"box":[{:.2},{:.2},{:.2},{:.2}],"angle":{:.2},"live":{}"#,
                         b.kind,
                         b.items.len(),
-                        b.box_.0, b.box_.1, b.box_.2, b.box_.3,
+                        b.box_.0,
+                        b.box_.1,
+                        b.box_.2,
+                        b.box_.3,
                         b.angle,
                         b.live
                     ),
@@ -334,10 +341,7 @@ impl Session {
             let Some(o) = self.rotate_origin.as_ref() else {
                 return;
             };
-            if o.index != ix
-                || o.degrees.abs() < 0.001
-                || o.committed.img() != before_image
-            {
+            if o.index != ix || o.degrees.abs() < 0.001 || o.committed.img() != before_image {
                 return;
             }
             (o.degrees, (*o.layer).clone())
@@ -353,7 +357,8 @@ impl Session {
         let old = (origin_layer.img().width(), origin_layer.img().height());
         // 锚点是「已缩放的原图」克隆，不再是任何 transform 的有效缓存。
         origin_layer.ensure_baked();
-        *origin_layer.image_mut().unwrap() = render::resize_to(origin_layer.img(), Size::new(ow, oh));
+        *origin_layer.image_mut().unwrap() =
+            render::resize_to(origin_layer.img(), Size::new(ow, oh));
         let committed = match self.doc.layers.get(ix) {
             Some(layer) => std::rc::Rc::new(layer.clone()),
             None => return,
@@ -400,7 +405,10 @@ pub(in crate::bridge) struct AdjustLive {
 /// one `Progress` per layer so the UI can show "已加载 k/N 层" while the
 /// editing lock is held (C2-a).
 pub(in crate::bridge) enum PsdLayerMsg {
-    Progress { done: usize, total: usize },
+    Progress {
+        done: usize,
+        total: usize,
+    },
     Done {
         result: Result<decode::PsdLayerSet, String>,
         elapsed_ms: u64,
@@ -429,7 +437,11 @@ fn clean_gpu_temp(id: u32, keep: &[PathBuf]) {
         let name = name.to_string_lossy();
         if name.starts_with(&prefix)
             && name.ends_with(".bmp")
-            && !keep.iter().any(|k| k.file_name().map(|n| n.to_string_lossy() == name).unwrap_or(false))
+            && !keep.iter().any(|k| {
+                k.file_name()
+                    .map(|n| n.to_string_lossy() == name)
+                    .unwrap_or(false)
+            })
         {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -633,8 +645,8 @@ pub(in crate::bridge) fn spawn_save_job(
     std::thread::spawn(move || {
         let t0 = Instant::now();
         let mut patched = false;
-        let bytes: Result<Vec<u8>, String> =
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let bytes: Result<Vec<u8>, String> = match std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
                 if let (Some(p), SaveFormat::Psd) = (patch.as_ref(), format) {
                     if let Some(orig) = std::fs::read(&p.src).ok() {
                         let plan = decode::PatchPlan {
@@ -669,11 +681,12 @@ pub(in crate::bridge) fn spawn_save_job(
                     }
                 }
                 encode_document(&snapshot, format, quality)
-            })) {
-                Ok(Ok(v)) => Ok(v),
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(_) => Err("编码时发生内部错误，已取消保存（原文件未被修改）".into()),
-            };
+            }),
+        ) {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("编码时发生内部错误，已取消保存（原文件未被修改）".into()),
+        };
         let _ = tx.send(SaveMsg {
             bytes,
             encode_ms: t0.elapsed().as_millis().min(u64::MAX as u128) as u64,
@@ -781,13 +794,16 @@ impl PsdPatch {
         if self.group_sig.len() != doc.groups.len() {
             return false;
         }
-        doc.groups.iter().zip(self.group_sig.iter()).all(|(g, sig)| {
-            sig.0 == g.name
-                && sig.1 == g.visible
-                && sig.2 == (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u8
-                && sig.3 == format!("{:?}", g.blend)
-                && sig.4 == g.pass_through
-        })
+        doc.groups
+            .iter()
+            .zip(self.group_sig.iter())
+            .all(|(g, sig)| {
+                sig.0 == g.name
+                    && sig.1 == g.visible
+                    && sig.2 == (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+                    && sig.3 == format!("{:?}", g.blend)
+                    && sig.4 == g.pass_through
+            })
     }
 }
 
@@ -934,7 +950,9 @@ pub(in crate::bridge) fn rollback_batch(doc: &mut Document, b: &BatchState) {
             layer.set_offset((it.bounds.0.round() as i32, it.bounds.1.round() as i32));
             continue;
         }
-        let Some(orig) = it.orig.as_ref() else { continue };
+        let Some(orig) = it.orig.as_ref() else {
+            continue;
+        };
         // 从起手参数重算像素：确定性、不需要在会话里存整张位图。
         let (image, offset) = orig.render_compatible();
         layer.set_transform_pixels(image, offset, orig.clone());
@@ -988,7 +1006,9 @@ pub(in crate::bridge) fn apply_batch_scale(
     let sx = tw / w0;
     let sy = th / h0;
     for it in &mut b.items {
-        let Some(orig) = it.orig.as_ref() else { continue };
+        let Some(orig) = it.orig.as_ref() else {
+            continue;
+        };
         let (bx, by, bw, bh) = it.bounds;
         let rect = editcore::RectF::new(
             tx + (bx - x0) * sx,
@@ -1010,16 +1030,14 @@ pub(in crate::bridge) fn apply_batch_scale(
 }
 
 /// 批量旋转的实时帧：每层角度加 `degrees`，中心绕并集框中心旋转。
-pub(in crate::bridge) fn apply_batch_rotate(
-    doc: &mut Document,
-    b: &mut BatchState,
-    degrees: f64,
-) {
+pub(in crate::bridge) fn apply_batch_rotate(doc: &mut Document, b: &mut BatchState, degrees: f64) {
     let (px, py) = b.pivot;
     let r = degrees.to_radians();
     let (s, c) = (r.sin(), r.cos());
     for it in &mut b.items {
-        let Some(orig) = it.orig.as_ref() else { continue };
+        let Some(orig) = it.orig.as_ref() else {
+            continue;
+        };
         let mut t = orig.clone();
         t.rotation += degrees;
         let dx = orig.center.0 - px;
@@ -1036,10 +1054,7 @@ pub(in crate::bridge) fn apply_batch_rotate(
 }
 
 /// 批量落定：先回滚实时帧，再用**一条** Batch 提交（一次撤销整组复位）。
-pub(in crate::bridge) fn commit_batch(
-    doc: &mut Document,
-    b: &BatchState,
-) -> Result<bool, String> {
+pub(in crate::bridge) fn commit_batch(doc: &mut Document, b: &BatchState) -> Result<bool, String> {
     if !b.live {
         return Ok(false);
     }
@@ -1309,7 +1324,8 @@ impl Session {
     ) -> (Self, i32) {
         let t0 = Instant::now();
         let layered = matches!(&layers, Some(set) if !set.layers.is_empty());
-        let lossy = matches!(&layers, Some(set) if !set.layers.is_empty() && !set.degraded.is_empty());
+        let lossy =
+            matches!(&layers, Some(set) if !set.layers.is_empty() && !set.degraded.is_empty());
         let (doc, note, patch) = match layers {
             Some(set) if !set.layers.is_empty() => {
                 let group_count = set.groups.len();
@@ -1359,7 +1375,11 @@ impl Session {
                 None,
             ),
         };
-        let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+        let dpr = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
         let zoom = fit_zoom(doc.canvas, viewport, dpr);
         let ms = t0.elapsed().as_millis().min(i32::MAX as u128) as i32;
         // A relative CLI path ("photo.jpg") must not leak into the session: the
@@ -1456,9 +1476,7 @@ impl Session {
         // composite placeholder, so the write-back guard can be exercised
         // without an asynchronous stage-2 run.
         let force_composite = std::env::var("IMAGEEDIT_PSD_SYNC_COMPOSITE").is_ok();
-        let layers = if is_psd_path(path)
-            && decoded.downsampled_from.is_none()
-            && !force_composite
+        let layers = if is_psd_path(path) && decoded.downsampled_from.is_none() && !force_composite
         {
             let t_layers = Instant::now();
             let set = std::fs::read(path)
@@ -1488,8 +1506,7 @@ impl Session {
             self.calibration = None;
             return;
         }
-        let pristine = !self.dirty
-            && (self.doc.edit_epoch == 0 || !self.doc.can_undo());
+        let pristine = !self.dirty && (self.doc.edit_epoch == 0 || !self.doc.can_undo());
         let epoch = self.doc.edit_epoch;
         self.calibration = Some(Calibration {
             reference,
@@ -1556,7 +1573,11 @@ impl Session {
     /// and let the QML Image stretch (sub-millisecond instead of seconds).
     /// Non-zoom refreshes (mark drags, layer ops, live gestures) never skip:
     /// some of them mutate the document without bumping `edit_epoch`.
-    pub(in crate::bridge) fn render(&mut self, zoom_only: bool, dpr: f64) -> Result<Rendered, String> {
+    pub(in crate::bridge) fn render(
+        &mut self,
+        zoom_only: bool,
+        dpr: f64,
+    ) -> Result<Rendered, String> {
         let prof_t0 = Instant::now();
         let canvas = self.doc.canvas;
         let display = display_size(canvas, self.zoom, dpr);
@@ -1578,7 +1599,11 @@ impl Session {
         // ★ 原生预览校准的失效判定必须放在 GPU 快路径的早退**之前**：
         // 拖动期间 render() 会直接返回上一帧 URL，如果失效发生在后面，
         // 旧的合并图会永久盖住画面（和历史上 gpuLive 盖旧纹理是同一类坑）。
-        if self.calibration.as_ref().is_some_and(|c| c.active && c.enabled) {
+        if self
+            .calibration
+            .as_ref()
+            .is_some_and(|c| c.active && c.enabled)
+        {
             let clean = self
                 .calibration
                 .as_ref()
@@ -1612,7 +1637,12 @@ impl Session {
                     "{{\"phase\":\"ui\",\"event\":\"gpu-skip\",\"skipped\":{}}}",
                     self.full_composites
                 );
-                return Ok(Rendered { url, display, preview, histogram: None });
+                return Ok(Rendered {
+                    url,
+                    display,
+                    preview,
+                    histogram: None,
+                });
             }
         }
         if zoom_only && !special {
@@ -1639,9 +1669,7 @@ impl Session {
         // live-scale path (snapshot stretch, document untouched). The open
         // "调整颜色" panel applies its live parameters to the scope's
         // preview-resolution bitmap only.
-        let adjust = self
-            .adjust
-            .map(|state| (state.target, state.params));
+        let adjust = self.adjust.map(|state| (state.target, state.params));
         let hidden_idx = self.preview_hidden_mark;
         let layer_count = self.doc.layers.len();
         // 校准生效时改用合并图合成。它和保真显示走的是同一个
@@ -1743,8 +1771,7 @@ impl Session {
         } else {
             std::borrow::Cow::Borrowed(&image)
         };
-        let bytes = encode(&straight, Format::Bmp, 90)
-            .map_err(|e| e.to_string())?;
+        let bytes = encode(&straight, Format::Bmp, 90).map_err(|e| e.to_string())?;
         let encode_ms = prof_t0.elapsed().as_millis();
         self.render_count = self.render_count.wrapping_add(1);
         let path = std::env::temp_dir().join(format!(
@@ -1769,10 +1796,8 @@ impl Session {
             (96 * 1024 * 1024 / frame_bytes).clamp(3, 32)
         };
         if let Some(old) = self.render_count.checked_sub(keep as u32) {
-            let stale = std::env::temp_dir().join(format!(
-                "imageedit-preview-{}-{}.bmp",
-                self.id, old
-            ));
+            let stale =
+                std::env::temp_dir().join(format!("imageedit-preview-{}-{}.bmp", self.id, old));
             let _ = std::fs::remove_file(stale);
         }
         println!(
@@ -1815,19 +1840,19 @@ impl Session {
             return self.composer.composite_adjusted(&self.doc, target, adjust);
         };
         match ts {
-            TransformSession::Rotate { frame: Some(lr), .. } => {
-                self.composer.composite_live_rotate_adjusted(
-                    &self.doc,
-                    target,
-                    lr.index,
-                    lr.snapshot.img(),
-                    lr.center,
-                    lr.degrees,
-                    lr.expand,
-                    lr.token,
-                    adjust,
-                )
-            }
+            TransformSession::Rotate {
+                frame: Some(lr), ..
+            } => self.composer.composite_live_rotate_adjusted(
+                &self.doc,
+                target,
+                lr.index,
+                lr.snapshot.img(),
+                lr.center,
+                lr.degrees,
+                lr.expand,
+                lr.token,
+                adjust,
+            ),
             TransformSession::Scale(ls) if ls.skew != (0.0, 0.0) => {
                 // P1-A：Ctrl+拖边的斜切帧走参数化采样（与落定同一个
                 // sample_affine 采样器，双线性档），不再按 AABB 拉伸。
@@ -1891,10 +1916,7 @@ impl Session {
                     .unwrap_or_else(|| "image".to_string());
                 let format = save_format_for_source(src);
                 (
-                    src.with_file_name(format!(
-                        "{stem}-edited.{}",
-                        extension_for_save(format)
-                    )),
+                    src.with_file_name(format!("{stem}-edited.{}", extension_for_save(format))),
                     format,
                 )
             }
@@ -1940,10 +1962,7 @@ impl Session {
             let swsh = layer.xform().map(|t| (t.source.width(), t.source.height()));
             let (sw, sh) = swsh.unwrap_or_else(|| match layer.raster() {
                 Some(r) => (r.image.width(), r.image.height()),
-                None => (
-                    bounds.width.max(0) as u32,
-                    bounds.height.max(0) as u32,
-                ),
+                None => (bounds.width.max(0) as u32, bounds.height.max(0) as u32),
             });
             let kind = if layer.is_mark() { "mark" } else { "raster" };
             // 标记行要用种类图标；接口给的是 MarkKind 的数字（与 marks_json 一致）。
@@ -1952,9 +1971,7 @@ impl Session {
                 _ => String::new(),
             };
             let extra = if layer.background {
-                format!(
-                    ",\"base\":true,\"bg\":true,\"bd\":{base_deleted}"
-                )
+                format!(",\"base\":true,\"bg\":true,\"bd\":{base_deleted}")
             } else {
                 mk
             };
@@ -2065,12 +2082,7 @@ impl Session {
     /// 自动回退（§11.4）：调色面板、快速蒙版、文本内联编辑、可见标记 ——
     /// 这些状态要么会改 static 像素，要么绘制顺序在活动层之上，命中即
     /// 返回 false 走 CPU 路径，优先保证正确性。
-    pub(in crate::bridge) fn gpu_begin(
-        &mut self,
-        index: usize,
-        disp_scale: f64,
-        dpr: f64,
-    ) -> bool {
+    pub(in crate::bridge) fn gpu_begin(&mut self, index: usize, disp_scale: f64, dpr: f64) -> bool {
         self.gpu_end();
         // 校准期间画面是合并图，GPU 快路径的「静态底图 + QML 移动活动层」
         // 却是按重建栈生成的，两者叠在一起会重影。手势一开始校准就会失效，
@@ -2097,7 +2109,11 @@ impl Session {
         //
         // 唯一回退：活动层是上方剪贴链的基底 —— 剪贴层要跟着基底实时走，
         // 三明治里它们是静态纹理，拖动期间会脱节，保持 CPU 路径保证正确。
-        if self.doc.layers.get(index + 1).map(|l| l.clipping && l.visible && l.opacity > 0.0)
+        if self
+            .doc
+            .layers
+            .get(index + 1)
+            .map(|l| l.clipping && l.visible && l.opacity > 0.0)
             == Some(true)
         {
             return false;
@@ -2145,10 +2161,17 @@ impl Session {
             self.gpu_batch = false;
             self.gpu_start_offset = layer.offset();
             self.gpu_rect = (0.0, 0.0, display.width as f64, display.height as f64, 1.0);
-            self.gpu_dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+            self.gpu_dpr = if dpr.is_finite() && dpr > 0.0 {
+                dpr
+            } else {
+                1.0
+            };
             self.gpu_live = true;
-            println!("{{\"phase\":\"ui\",\"event\":\"gpu-begin-cache-hit\",\"index\":{index},\
-                     \"target\":\"{}x{}\"}}", target.width, target.height);
+            println!(
+                "{{\"phase\":\"ui\",\"event\":\"gpu-begin-cache-hit\",\"index\":{index},\
+                     \"target\":\"{}x{}\"}}",
+                target.width, target.height
+            );
             return true;
         }
         let opacity = layer.opacity;
@@ -2161,7 +2184,11 @@ impl Session {
         //   用户看到的就是「拖动时画面在缩放 / 变糊，松手才还原」。
         //   交给合成器而不是手写循环还有个额外好处：图层变换、蒙版、图层样式、
         //   不透明度、混合模式全都跟着 CPU 落定帧走同一套代码。
-        let dpr_sane = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+        let dpr_sane = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
         let (active_img, tex_w, tex_h) = if layer.clipping {
             // 剪贴层要乘「下方基底的 alpha 覆盖率」，只留它自己合成会把基底
             // 一起藏掉 → 仍然手写烘焙，但同样落到 target 分辨率。
@@ -2173,8 +2200,7 @@ impl Session {
                 for x in 0..img.width() {
                     let cx = ox + x as i32;
                     let cy = oy + y as i32;
-                    if cx < 0 || cy < 0 || cx >= canvas.width as i32 || cy >= canvas.height as i32
-                    {
+                    if cx < 0 || cy < 0 || cx >= canvas.width as i32 || cy >= canvas.height as i32 {
                         continue;
                     }
                     let p = img.get_pixel(x, y);
@@ -2190,12 +2216,7 @@ impl Session {
                     full.put_pixel(
                         cx as u32,
                         cy as u32,
-                        image::Rgba([
-                            p.0[0],
-                            p.0[1],
-                            p.0[2],
-                            (a * 255.0).round() as u8,
-                        ]),
+                        image::Rgba([p.0[0], p.0[1], p.0[2], (a * 255.0).round() as u8]),
                     );
                 }
             }
@@ -2302,13 +2323,7 @@ impl Session {
         // 烘过的纹理已经是 target 分辨率的整幅画布 → 铺满显示区就是 1:1
         // （落定帧、静态层、上层栈三者尺寸与网格完全一致）。不透明度 / 蒙版
         // / 样式都已经烘进像素，这里不再乘。
-        self.gpu_rect = (
-            0.0,
-            0.0,
-            display.width as f64,
-            display.height as f64,
-            1.0,
-        );
+        self.gpu_rect = (0.0, 0.0, display.width as f64, display.height as f64, 1.0);
         self.gpu_live = true;
         // 诊断字段：拖动期「画面比落定后小一点点」这类问题，光看 target 不够 ——
         // 要能对比 disp（QML 用的显示比例）、display（逻辑显示尺寸）和活动层
@@ -2496,15 +2511,13 @@ impl Session {
         self.gpu_full = true;
         self.gpu_batch = true;
         self.gpu_start_offset = (0, 0);
-        self.gpu_dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+        self.gpu_dpr = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
         // 纹理已预缩到 target（物理像素）→ 铺满显示区即 1:1。
-        self.gpu_rect = (
-            0.0,
-            0.0,
-            display.width as f64,
-            display.height as f64,
-            1.0,
-        );
+        self.gpu_rect = (0.0, 0.0, display.width as f64, display.height as f64, 1.0);
         self.gpu_live = true;
         println!(
             "{{\"phase\":\"ui\",\"event\":\"gpu-begin-set\",\"lo\":{lo},\"hi\":{hi},\
@@ -2523,7 +2536,11 @@ impl Session {
         }
         // 位置也要落到整物理像素上（理由同 `gpu_physical`）：分数位置会让
         // 四边形边界那半列被裁掉，看起来就是图层「小了一点点」。
-        let dpr = if self.gpu_dpr > 0.0 { self.gpu_dpr } else { 1.0 };
+        let dpr = if self.gpu_dpr > 0.0 {
+            self.gpu_dpr
+        } else {
+            1.0
+        };
         // ★disp_scale 是「逻辑像素/图像像素」，dx 是图像像素 → 乘积即逻辑
         //   位移，正合 QML `gpuActive.x/y`（逻辑坐标）与 snap_phys 的输入
         //   （逻辑坐标 → 吸附整物理像素 → 仍返回逻辑坐标）。
@@ -2593,10 +2610,7 @@ impl Session {
                     1.0
                 },
             );
-            let cur = (
-                self.gpu_start_offset.0 + dx,
-                self.gpu_start_offset.1 + dy,
-            );
+            let cur = (self.gpu_start_offset.0 + dx, self.gpu_start_offset.1 + dy);
             self.gpu_rect.0 = gpu_landing_shift(cur.0, self.gpu_start_offset.0, sx, disp_scale);
             self.gpu_rect.1 = gpu_landing_shift(cur.1, self.gpu_start_offset.1, sy, disp_scale);
             return;
@@ -2615,9 +2629,7 @@ impl Session {
 
     pub(in crate::bridge) fn gpu_rect_json(&self) -> String {
         let (x, y, w, h, o) = self.gpu_rect;
-        format!(
-            r#"{{"x":{x:.2},"y":{y:.2},"w":{w:.2},"h":{h:.2},"o":{o:.3}}}"#
-        )
+        format!(r#"{{"x":{x:.2},"y":{y:.2},"w":{w:.2},"h":{h:.2},"o":{o:.3}}}"#)
     }
 
     /// P0-5：选中图层的外接框参数（数值面板只读回显）。
@@ -2631,8 +2643,8 @@ impl Session {
             Some(t) => {
                 let p = t.panel_values();
                 (
-                    p.x, p.y, p.width, p.height, p.rotation,
-                    t.scale.0, t.scale.1, t.flip.0, t.flip.1, true,
+                    p.x, p.y, p.width, p.height, p.rotation, t.scale.0, t.scale.1, t.flip.0,
+                    t.flip.1, true,
                 )
             }
             None => (
@@ -2855,7 +2867,11 @@ fn display_from_scale(canvas: Size, disp_scale: f64, zoom: f64, dpr: f64) -> Siz
     //   被铺到 425 行的 Image 上就整幅纵向拉伸（低缩放档「拖动放大」）。
     //   self.zoom 算出的宽度若与 QML 宽度一致，说明它没过时，高度按它算；
     //   不一致（预测窗口期）才退回 s，至少不会用旧 zoom 把两轴都算错。
-    let z = if dpr.is_finite() && dpr > 0.0 { zoom / dpr } else { zoom };
+    let z = if dpr.is_finite() && dpr > 0.0 {
+        zoom / dpr
+    } else {
+        zoom
+    };
     let z = if z.is_finite() && z > 0.0 { z } else { s };
     let h = if ((canvas.width as f64 * z).round() as u32).max(1) == w {
         ((canvas.height as f64 * z).round() as u32).max(1)

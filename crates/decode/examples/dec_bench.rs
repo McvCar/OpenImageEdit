@@ -19,7 +19,10 @@ fn main() {
     let json = raw.iter().any(|a| a == "--json");
     let psd_layers = raw.iter().any(|a| a == "--psd-layers");
     raw.retain(|a| !a.starts_with("--"));
-    let path = raw.first().cloned().expect("usage: dec_bench <file> [max_dim] [--phases] [--json]");
+    let path = raw
+        .first()
+        .cloned()
+        .expect("usage: dec_bench <file> [max_dim] [--phases] [--json]");
     let max_dim = raw.get(1).and_then(|v| v.parse::<u32>().ok());
     let opts = decode::DecodeOptions {
         max_pixels: None,
@@ -99,7 +102,11 @@ fn main() {
     }
 
     if phases {
-        let is_psd = path.rsplit('.').next().map(|e| e.eq_ignore_ascii_case("psd")).unwrap_or(false);
+        let is_psd = path
+            .rsplit('.')
+            .next()
+            .map(|e| e.eq_ignore_ascii_case("psd"))
+            .unwrap_or(false);
         let format = decode::format_from_path(Path::new(&path));
         if is_psd || format.is_none() {
             println!("phases: skipped (PSD / unknown format has no image-codec path)");

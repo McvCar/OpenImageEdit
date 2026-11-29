@@ -412,8 +412,9 @@ fn unsharp_mask(img: &mut RgbaImage, amount: f32) {
             let c = x * 4;
             let r = (x + 1).min(w - 1) * 4;
             for ch in 0..3 {
-                target[x * 3 + ch] =
-                    0.25 * src[l + ch] as f32 + 0.5 * src[c + ch] as f32 + 0.25 * src[r + ch] as f32;
+                target[x * 3 + ch] = 0.25 * src[l + ch] as f32
+                    + 0.5 * src[c + ch] as f32
+                    + 0.25 * src[r + ch] as f32;
             }
         }
     }
@@ -574,7 +575,10 @@ mod tests {
         .apply_to(&base)
         .get_pixel(0, 0)
         .0;
-        assert!(magenta[1] < magenta[0] && magenta[1] < magenta[2], "{magenta:?}");
+        assert!(
+            magenta[1] < magenta[0] && magenta[1] < magenta[2],
+            "{magenta:?}"
+        );
     }
 
     #[test]

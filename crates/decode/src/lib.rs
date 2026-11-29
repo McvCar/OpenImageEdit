@@ -281,8 +281,7 @@ fn psd_header(bytes: &[u8]) -> Option<(u32, u32, u16, u16)> {
         return None;
     }
     let u16be = |o: usize| u16::from_be_bytes([bytes[o], bytes[o + 1]]);
-    let u32be =
-        |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+    let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
     Some((u32be(18), u32be(14), u16be(22), u16be(24)))
 }
 
@@ -318,8 +317,7 @@ fn psd_mode_name(mode: u16) -> &'static str {
 /// `validate_psd_sections` bounds every length/offset the composite path
 /// touches up front and turns those cases into a clear `DecodeError`.
 pub fn decode_psd_bytes(bytes: &[u8], options: DecodeOptions) -> Result<Decoded, DecodeError> {
-    let (width, height, depth, mode) =
-        psd_header(bytes).ok_or(DecodeError::UnsupportedFormat)?;
+    let (width, height, depth, mode) = psd_header(bytes).ok_or(DecodeError::UnsupportedFormat)?;
     let channels = u16::from_be_bytes([bytes[12], bytes[13]]);
     if width == 0 || height == 0 {
         return Err(DecodeError::Psd("画布尺寸为 0".into()));
@@ -349,12 +347,13 @@ pub fn decode_psd_bytes(bytes: &[u8], options: DecodeOptions) -> Result<Decoded,
     // The vendored psd fork fixes the known panics, but the crate is riddled
     // with unchecked slices — treat any residual panic as a decode error.
     // (Release builds with panic="unwind" for exactly this.)
-    let psd = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        psd::Psd::from_bytes(bytes)
-    }))
-    .ok()
-    .and_then(|r| r.ok())
-    .ok_or_else(|| DecodeError::Psd("无法解析此 PSD（文件数据异常或使用了不支持的压缩）".into()))?;
+    let psd =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| psd::Psd::from_bytes(bytes)))
+            .ok()
+            .and_then(|r| r.ok())
+            .ok_or_else(|| {
+                DecodeError::Psd("无法解析此 PSD（文件数据异常或使用了不支持的压缩）".into())
+            })?;
     let rgba = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| psd.rgba()))
         .ok()
         .ok_or_else(|| DecodeError::Psd("无法解析此 PSD（图像数据异常）".into()))?;
@@ -365,10 +364,7 @@ pub fn decode_psd_bytes(bytes: &[u8], options: DecodeOptions) -> Result<Decoded,
     // 预览路径（只有合并图、没有后续层间合成）：解码时转与显示时转等价。
     // 真正需要区分的两条路径在 `psd_layers` / `Document` 里。
     if editcore::IccMode::from_env() != editcore::IccMode::Off {
-        if let Some(xform) = psd
-            .icc_profile()
-            .and_then(editcore::IccTransform::new)
-        {
+        if let Some(xform) = psd.icc_profile().and_then(editcore::IccTransform::new) {
             xform.apply(&mut image);
         }
     }
@@ -457,7 +453,9 @@ fn validate_psd_sections(
                 let row = u16::from_be_bytes([bytes[o], bytes[o + 1]]) as usize;
                 total = total.saturating_add(row);
                 if total > bytes.len() - data {
-                    return Err(DecodeError::Psd("RLE 行长度超出数据边界，文件已损坏".into()));
+                    return Err(DecodeError::Psd(
+                        "RLE 行长度超出数据边界，文件已损坏".into(),
+                    ));
                 }
             }
         }
@@ -478,17 +476,12 @@ fn count_gif_frames(bytes: &[u8]) -> Option<usize> {
     Some(decoder.into_frames().collect_frames().ok()?.len())
 }
 
-pub fn encode(
-    image: &RgbaImage,
-    format: Format,
-    quality: u8,
-) -> Result<Vec<u8>, DecodeError> {
+pub fn encode(image: &RgbaImage, format: Format, quality: u8) -> Result<Vec<u8>, DecodeError> {
     let mut out = Cursor::new(Vec::new());
     match format {
         Format::Jpeg => {
             let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-            let mut encoder =
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
             encoder.encode_image(&rgb)?;
         }
         // Lossless: `quality` maps to compression effort. >= 50 keeps the
@@ -552,17 +545,16 @@ mod tests {
             .expect("stage-1 decode");
         let out = std::path::Path::new("C:/_APP_CODE/stage1-composite.png");
         decoded.image.save(out).expect("save stage-1 composite");
-        println!("stage1 -> {} {:?}", out.display(), decoded.image.dimensions());
+        println!(
+            "stage1 -> {} {:?}",
+            out.display(),
+            decoded.image.dimensions()
+        );
     }
 
     fn gradient(width: u32, height: u32) -> RgbaImage {
         RgbaImage::from_fn(width, height, |x, y| {
-            image::Rgba([
-                (x % 256) as u8,
-                (y % 256) as u8,
-                ((x + y) % 256) as u8,
-                255,
-            ])
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255])
         })
     }
 
@@ -673,11 +665,9 @@ mod tests {
     fn hdr_decodes_to_rgba8() {
         // Generate a real Radiance file via the f32 DynamicImage path, then
         // read it back through our decode pipeline (u8 conversion included).
-        let float = image::DynamicImage::ImageRgb32F(
-            image::Rgb32FImage::from_fn(8, 6, |x, _| {
-                image::Rgb([(x as f32 / 8.0) * 3.0, 0.25, 0.5]) // >1.0 = HDR
-            }),
-        );
+        let float = image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(8, 6, |x, _| {
+            image::Rgb([(x as f32 / 8.0) * 3.0, 0.25, 0.5]) // >1.0 = HDR
+        }));
         let mut bytes = Vec::new();
         float
             .write_to(&mut std::io::Cursor::new(&mut bytes), Format::Hdr)
@@ -966,7 +956,12 @@ mod tests {
         for (depth, prediction) in [(32u16, false), (32, true), (16, true)] {
             let bytes = zip_rgb_psd(4, 1, depth, prediction, &pixels);
             let decoded = decode_bytes(&bytes, DecodeOptions::default()).unwrap();
-            let expect = [[64, 255, 0, 255], [128, 0, 255, 255], [255, 128, 64, 255], [0, 0, 0, 255]];
+            let expect = [
+                [64, 255, 0, 255],
+                [128, 0, 255, 255],
+                [255, 128, 64, 255],
+                [0, 0, 0, 255],
+            ];
             for (i, e) in expect.iter().enumerate() {
                 assert_eq!(
                     decoded.image.get_pixel(i as u32, 0).0,

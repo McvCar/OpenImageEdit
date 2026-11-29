@@ -51,9 +51,10 @@ pub(super) fn bake_group_style_layers(
     let mut notes: Vec<String> = Vec::new();
     let mut inserted = 0usize;
     for group in styled {
-        let Some(fx) = group.layer_effects() else { continue };
-        let fx: Vec<psd::effects::LayerEffect> =
-            fx.iter().filter(|e| e.enabled).cloned().collect();
+        let Some(fx) = group.layer_effects() else {
+            continue;
+        };
+        let fx: Vec<psd::effects::LayerEffect> = fx.iter().filter(|e| e.enabled).cloned().collect();
         if fx.is_empty() {
             continue;
         }
@@ -122,8 +123,7 @@ pub(super) fn bake_group_style_layers(
         if alpha.iter().all(|a| *a <= 0.0) {
             continue;
         }
-        let Some(baked) =
-            crate::psd_effects::bake_group_effects(&alpha, (w, h), (b.0, b.1), &fx)
+        let Some(baked) = crate::psd_effects::bake_group_effects(&alpha, (w, h), (b.0, b.1), &fx)
         else {
             continue;
         };

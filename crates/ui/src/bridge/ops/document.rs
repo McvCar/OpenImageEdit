@@ -64,7 +64,8 @@ impl qobject::Bridge {
         }
         // 正在打开另一个文件时不抢它的 decode_job / pending_decode。
         if self.decode_job.borrow().is_some() || self.pending_decode.borrow().is_some() {
-            self.as_mut().set_status(QString::from("正在打开图片，请稍候再拖入"));
+            self.as_mut()
+                .set_status(QString::from("正在打开图片，请稍候再拖入"));
             return;
         }
         println!(
@@ -174,11 +175,7 @@ impl qobject::Bridge {
                             },
                         };
                         // Number: numeric name wins, else stack position (1-based).
-                        let number = layer
-                            .name
-                            .parse::<u32>()
-                            .ok()
-                            .unwrap_or((index + 1) as u32);
+                        let number = layer.name.parse::<u32>().ok().unwrap_or((index + 1) as u32);
                         let mut path = dir.join(format!("layout_{}.png", number));
                         let mut suffix = 2u32;
                         while path.exists() {
@@ -240,7 +237,11 @@ impl qobject::Bridge {
     /// Validate + snapshot + spawn the encode worker. `report_save` is only
     /// called later from `poll_save`, so the "saved" event always means the
     /// bytes really hit the disk.
-    pub(in crate::bridge) fn begin_save(mut self: Pin<&mut Self>, path: PathBuf, update_source: bool) {
+    pub(in crate::bridge) fn begin_save(
+        mut self: Pin<&mut Self>,
+        path: PathBuf,
+        update_source: bool,
+    ) {
         if *self.saving() {
             self.as_mut()
                 .set_status(QString::from("上一次保存尚未完成，请稍候"));
@@ -262,17 +263,16 @@ impl qobject::Bridge {
                     // 校准生效时位图导出必须给出「所见」的 PS 合并图，而不是
                     // 按层重建的结果（§17）。PSD 写回例外：它要保留完整的
                     // 图层栈，用 1 层合并图会毁掉原文件。
-                    let snapshot = if !matches!(format, SaveFormat::Psd)
-                        && session.calibration_active()
-                    {
-                        session
-                            .calibration
-                            .as_ref()
-                            .map(|c| c.reference.clone())
-                            .unwrap_or_else(|| session.doc.clone())
-                    } else {
-                        session.doc.clone()
-                    };
+                    let snapshot =
+                        if !matches!(format, SaveFormat::Psd) && session.calibration_active() {
+                            session
+                                .calibration
+                                .as_ref()
+                                .map(|c| c.reference.clone())
+                                .unwrap_or_else(|| session.doc.clone())
+                        } else {
+                            session.doc.clone()
+                        };
                     // PSD 覆盖写回优先走字节级补丁：没改动的层整条照抄，
                     // 样式块 / 调整层 / 文字描述符 / 画布外像素都留着。
                     let patch = if matches!(format, SaveFormat::Psd) {
@@ -430,17 +430,12 @@ impl qobject::Bridge {
                     job.path.display()
                 )
             } else {
-                format!(
-                    "已保存 PSD：{}（{layers} 个图层）",
-                    job.path.display()
-                )
+                format!("已保存 PSD：{}（{layers} 个图层）", job.path.display())
             };
             // 蒙版 / 剪贴现在会真正写进 PSD（`-2` 通道 + clipping 位），
             // 这里只如实报数量，不再提示「未写回」。
             if masks > 0 || clips > 0 {
-                text.push_str(&format!(
-                    "；已保留 {masks} 个图层蒙版、{clips} 个剪贴层"
-                ));
+                text.push_str(&format!("；已保留 {masks} 个图层蒙版、{clips} 个剪贴层"));
             }
             // 说清楚这次是「原结构照抄」还是「整份重编码」——后者才可能丢
             // 样式/调整层/文字（结构已经改过，无法逐条搬回）。
@@ -485,9 +480,8 @@ impl qobject::Bridge {
         {
             let mut cache = self.thumb_cache.borrow_mut();
             for (sid, lid, epoch, img) in batch {
-                let path = std::env::temp_dir().join(format!(
-                    "imageedit-thumb-{sid}-{lid}-{epoch}.png"
-                ));
+                let path =
+                    std::env::temp_dir().join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
                 if img.save(&path).is_err() {
                     continue;
                 }
@@ -554,11 +548,7 @@ impl qobject::Bridge {
         }
         let viewport = *self.viewport.borrow();
         let has_viewport = viewport.width > 0 && viewport.height > 0;
-        let waited = self
-            .pending_decode
-            .borrow()
-            .as_ref()
-            .map_or(0, |(_, n)| *n);
+        let waited = self.pending_decode.borrow().as_ref().map_or(0, |(_, n)| *n);
         // A failed decode has no geometry to fit, so surface it right away.
         let failed = self
             .pending_decode
@@ -582,7 +572,9 @@ impl qobject::Bridge {
         // 外部拖图进已有画布：不替换 session，只把解码结果插成新图层。
         // 走异步解码（不冻结 UI），并复用 decode_opts 的 8192 降采样。
         if intent == crate::bridge::session::DecodeIntent::InsertAsLayer {
-            let name = msg.path.file_name()
+            let name = msg
+                .path
+                .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             match msg.result {
@@ -598,14 +590,14 @@ impl qobject::Bridge {
                     println!(
                         "{{\"phase\":\"ui\",\"event\":\"dropped-insert\",\"name\":\"{}\",\
                          \"w\":{w},\"h\":{h},\"ok\":{}}}",
-                        name.replace('\\', "/").replace('"', "'"), on
+                        name.replace('\\', "/").replace('"', "'"),
+                        on
                     );
                 }
                 Err(e) => {
                     let safe = e.replace('\\', "/").replace('"', "'");
-                    self.as_mut().set_status(QString::from(
-                        format!("拖入的图片无法解码：{e}").as_str(),
-                    ));
+                    self.as_mut()
+                        .set_status(QString::from(format!("拖入的图片无法解码：{e}").as_str()));
                     println!(
                         "{{\"phase\":\"ui\",\"event\":\"dropped-insert-failed\",\"reason\":\"{}\"}}",
                         safe
@@ -689,9 +681,8 @@ impl qobject::Bridge {
                     *self.psd_job.borrow_mut() = Some(job);
                     self.as_mut().set_psd_layers_pending(true);
                     self.as_mut().set_editing_locked(true);
-                    self.as_mut().set_psd_progress(QString::from(
-                        "正在加载图层…（完成前编辑工具暂不可用）",
-                    ));
+                    self.as_mut()
+                        .set_psd_progress(QString::from("正在加载图层…（完成前编辑工具暂不可用）"));
                     println!(
                         "{{\"phase\":\"ui\",\"event\":\"editing-locked\",\"ms\":{}}}",
                         elapsed_ms()
@@ -826,11 +817,9 @@ impl qobject::Bridge {
         *self.psd_job.borrow_mut() = Some(job);
         self.as_mut().set_psd_layers_pending(true);
         self.as_mut().set_editing_locked(true);
-        self.as_mut().set_psd_progress(QString::from(
-            "正在加载图层…（完成前编辑工具暂不可用）",
-        ));
         self.as_mut()
-            .set_status(QString::from("正在进入分层编辑…"));
+            .set_psd_progress(QString::from("正在加载图层…（完成前编辑工具暂不可用）"));
+        self.as_mut().set_status(QString::from("正在进入分层编辑…"));
         println!(
             "{{\"phase\":\"ui\",\"event\":\"editing-locked\",\"ms\":{}}}",
             elapsed_ms()
@@ -959,11 +948,7 @@ impl qobject::Bridge {
         self.as_mut().cancel_thumbs("mode-switch");
         self.as_mut().set_thumbs_pending(false);
         self.as_mut().clear_psd_notice();
-        let lossy = self
-            .session
-            .borrow()
-            .as_ref()
-            .is_some_and(|s| s.psd_lossy);
+        let lossy = self.session.borrow().as_ref().is_some_and(|s| s.psd_lossy);
         self.as_mut().set_psd_write_lossy(lossy);
         self.as_mut().set_psd_lossy_ack(false);
         let has_annotations_now = !to_fidelity && !self.annotation_ids.borrow().is_empty();
@@ -1182,7 +1167,11 @@ impl qobject::Bridge {
             }
             let mut note = format!("PSD 分层可编辑：背景 + {count} 个图层");
             if !degraded.is_empty() {
-                note.push_str(&format!("；已降级 {} 项：{}", degraded.len(), degraded.join("、")));
+                note.push_str(&format!(
+                    "；已降级 {} 项：{}",
+                    degraded.len(),
+                    degraded.join("、")
+                ));
             }
             if heavy {
                 note.push_str(&format!(
@@ -1217,7 +1206,10 @@ impl qobject::Bridge {
         self.as_mut().set_status(QString::from(format!(
             "显示 PS 原合成（校准）；编辑图层后切换为重建预览 · 已装配 {count} 层{}",
             if heavy {
-                format!("；图层较多（{count} 层 / {} MB），实时预览可能变慢", bytes / 1_048_576)
+                format!(
+                    "；图层较多（{count} 层 / {} MB），实时预览可能变慢",
+                    bytes / 1_048_576
+                )
             } else {
                 String::new()
             }
@@ -1270,4 +1262,3 @@ impl qobject::Bridge {
         }
     }
 }
-

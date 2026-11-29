@@ -218,10 +218,7 @@ enum PsdRecord {
 ///
 /// 保存与「装载时快照」必须用同一套算法，否则带变换（旋转/缩放）的层会被
 /// 误判成「改动过」而重编码 —— 实测会丢掉那一层的图层样式。
-pub fn placement(
-    layer: &editcore::Layer,
-    canvas: (u32, u32),
-) -> Option<(i32, i32, i32, i32)> {
+pub fn placement(layer: &editcore::Layer, canvas: (u32, u32)) -> Option<(i32, i32, i32, i32)> {
     let (plane, (ox, oy)) = layer.plane();
     let pw = plane.width() as i64;
     let ph = plane.height() as i64;
@@ -246,7 +243,10 @@ pub fn placement(
 /// `psd_layers::build_layers` reverses that back — reversing here as well would
 /// flip the stack on every save/reopen round-trip.)
 fn prepare_layers(doc: &Document) -> Result<Vec<PreparedLayer>, crate::DecodeError> {
-    Ok(prepare_layers_indexed(doc)?.into_iter().map(|(_, l)| l).collect())
+    Ok(prepare_layers_indexed(doc)?
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect())
 }
 
 /// 同 [`prepare_layers`]，但带上文档里的层下标 —— 补丁保存要把每条记录对回
@@ -348,34 +348,39 @@ fn prepare_layers_indexed(
                 default: m.default,
             })
         });
-        out.push((idx, PreparedLayer {
-            top: ny0 as i32,
-            left: nx0 as i32,
-            bottom: ny1 as i32, // exclusive (parser subtracts one)
-            right: nx1 as i32,  // exclusive (parser subtracts one)
-            name: layer.name.clone(),
-            opacity: (layer.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
-            // ★ 写「图层自身的可见意愿」，不是合成真值。
-            //
-            // 读取时为了让画布与 PS 合并图一致，会把祖先组的隐藏折叠进成员的
-            // `visible`（渲染只认它）。如果保存时照抄这个折叠值，一层「被组藏
-            // 起来、自己眼睛是开的」图层就会被写成**自身隐藏**：保存再打开，
-            // 把组点亮也不会恢复它，等于把组结构烧成了逐层硬隐藏。真实稿里
-            // 一眼就是 58 → 465 个隐藏层。
-            visible: doc.layer_display_visible(idx),
-            clipping: layer.clipping,
-            blend: layer.blend,
-            channels,
-            mask,
-            blend_if: layer.blend_if.clone(),
-            knockout: layer.knockout,
-            transparency_shapes: layer.transparency_shapes,
-            group: layer.group,
-        }));
+        out.push((
+            idx,
+            PreparedLayer {
+                top: ny0 as i32,
+                left: nx0 as i32,
+                bottom: ny1 as i32, // exclusive (parser subtracts one)
+                right: nx1 as i32,  // exclusive (parser subtracts one)
+                name: layer.name.clone(),
+                opacity: (layer.opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                // ★ 写「图层自身的可见意愿」，不是合成真值。
+                //
+                // 读取时为了让画布与 PS 合并图一致，会把祖先组的隐藏折叠进成员的
+                // `visible`（渲染只认它）。如果保存时照抄这个折叠值，一层「被组藏
+                // 起来、自己眼睛是开的」图层就会被写成**自身隐藏**：保存再打开，
+                // 把组点亮也不会恢复它，等于把组结构烧成了逐层硬隐藏。真实稿里
+                // 一眼就是 58 → 465 个隐藏层。
+                visible: doc.layer_display_visible(idx),
+                clipping: layer.clipping,
+                blend: layer.blend,
+                channels,
+                mask,
+                blend_if: layer.blend_if.clone(),
+                knockout: layer.knockout,
+                transparency_shapes: layer.transparency_shapes,
+                group: layer.group,
+            },
+        ));
     }
 
     if out.len() > i16::MAX as usize {
-        return Err(crate::DecodeError::Psd("图层数超过 PSD 上限 (32767)".into()));
+        return Err(crate::DecodeError::Psd(
+            "图层数超过 PSD 上限 (32767)".into(),
+        ));
     }
     Ok(out)
 }
@@ -516,7 +521,7 @@ fn write_record(
     push_i32(out, top);
     push_i32(out, left);
     push_i32(out, bottom); // exclusive (parser subtracts one)
-    push_i32(out, right);  // exclusive (parser subtracts one)
+    push_i32(out, right); // exclusive (parser subtracts one)
     push_u16(out, channel_decls.len() as u16);
     for (id, len) in channel_decls {
         push_i16(out, *id);
@@ -865,7 +870,9 @@ pub fn encode_psd(doc: &Document, _quality: u8) -> Result<Vec<u8>, crate::Decode
     // signals a "first alpha = merged result" convention we don't rely on,
     // because our composite alpha lives in the Image Data section.
     if records.len() > i16::MAX as usize {
-        return Err(crate::DecodeError::Psd("图层数超过 PSD 上限 (32767)".into()));
+        return Err(crate::DecodeError::Psd(
+            "图层数超过 PSD 上限 (32767)".into(),
+        ));
     }
     push_i16(&mut layer_info, records.len() as i16);
     for record in &records {
@@ -916,7 +923,7 @@ pub fn encode_psd(doc: &Document, _quality: u8) -> Result<Vec<u8>, crate::Decode
     push_u32(&mut lm_body, layer_info.len() as u32); // Layer Info length
     push_bytes(&mut lm_body, &layer_info);
     push_u32(&mut lm_body, 0); // Global Layer Mask / Additional Info length
-    // section_len covers everything after its own 4-byte field.
+                               // section_len covers everything after its own 4-byte field.
     push_u32(&mut out, lm_body.len() as u32);
     push_bytes(&mut out, &lm_body);
 
@@ -981,15 +988,21 @@ pub fn image_hash(img: &image::RgbaImage) -> u64 {
     for ch in it.by_ref() {
         a = (a ^ u64::from_le_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]))
             .wrapping_mul(0x100_0000_01b3);
-        b = (b ^ u64::from_le_bytes([ch[8], ch[9], ch[10], ch[11], ch[12], ch[13], ch[14], ch[15]]))
-            .rotate_left(23)
-            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        c = (c ^ u64::from_le_bytes([ch[16], ch[17], ch[18], ch[19], ch[20], ch[21], ch[22], ch[23]]))
-            .rotate_left(41)
-            .wrapping_mul(0xff51_afd7_ed55_8ccd);
-        d = (d ^ u64::from_le_bytes([ch[24], ch[25], ch[26], ch[27], ch[28], ch[29], ch[30], ch[31]]))
-            .rotate_left(17)
-            .wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        b = (b ^ u64::from_le_bytes([
+            ch[8], ch[9], ch[10], ch[11], ch[12], ch[13], ch[14], ch[15],
+        ]))
+        .rotate_left(23)
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        c = (c ^ u64::from_le_bytes([
+            ch[16], ch[17], ch[18], ch[19], ch[20], ch[21], ch[22], ch[23],
+        ]))
+        .rotate_left(41)
+        .wrapping_mul(0xff51_afd7_ed55_8ccd);
+        d = (d ^ u64::from_le_bytes([
+            ch[24], ch[25], ch[26], ch[27], ch[28], ch[29], ch[30], ch[31],
+        ]))
+        .rotate_left(17)
+        .wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     }
     for &byte in it.remainder() {
         a = (a ^ byte as u64).wrapping_mul(0x100_0000_01b3);
@@ -1053,7 +1066,8 @@ pub fn encode_psd_patched(
     }
 
     let prepared = prepare_layers_indexed(doc)?;
-    let mut by_index: std::collections::HashMap<usize, PreparedLayer> = prepared.into_iter().collect();
+    let mut by_index: std::collections::HashMap<usize, PreparedLayer> =
+        prepared.into_iter().collect();
 
     // 记录 -> 文档层（反查）
     let mut layer_of_record: std::collections::HashMap<u32, usize> = Default::default();
@@ -1078,9 +1092,9 @@ pub fn encode_psd_patched(
             // 文档层还在，但编码器认为「不写」（如完全在画布外）：不猜，回退。
             return Ok(None);
         };
-        let snap = plan.snapshots[li].as_ref().ok_or_else(|| {
-            crate::DecodeError::Psd("补丁保存缺少层快照".into())
-        })?;
+        let snap = plan.snapshots[li]
+            .as_ref()
+            .ok_or_else(|| crate::DecodeError::Psd("补丁保存缺少层快照".into()))?;
         let layer = &doc.layers[li];
         let hash = image_hash(layer.img());
         if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() && rec.name != prep.name {
@@ -1125,11 +1139,19 @@ pub fn encode_psd_patched(
                     snap.hash == hash,
                     snap.name == layer.name,
                     snap.has_mask == prep.mask.is_some(),
-                    rec_size.0, rec_size.1, size.0, size.1,
-                    snap.offset, prep.left, prep.top,
-                    snap.opacity, prep.opacity,
-                    snap.visible, prep.visible,
-                    snap.clipping, prep.clipping,
+                    rec_size.0,
+                    rec_size.1,
+                    size.0,
+                    size.1,
+                    snap.offset,
+                    prep.left,
+                    prep.top,
+                    snap.opacity,
+                    prep.opacity,
+                    snap.visible,
+                    prep.visible,
+                    snap.clipping,
+                    prep.clipping,
                     snap.blend == prep.blend
                 );
             }
@@ -1140,7 +1162,8 @@ pub fn encode_psd_patched(
         }
         // 只改定长字段：矩形 / 混合键 / 不透明度 / 剪贴 / 显隐。
         let mut bytes = original[rec.span.clone()].to_vec();
-        let off = rec.head_offsets(original)
+        let off = rec
+            .head_offsets(original)
             .ok_or_else(|| crate::DecodeError::Psd("记录头部偏移解析失败".into()))?;
         let base = rec.span.start;
         let rect_bytes: [u8; 16] = {
@@ -1152,8 +1175,7 @@ pub fn encode_psd_patched(
             b
         };
         bytes[0..16].copy_from_slice(&rect_bytes);
-        bytes[off.blend - base..off.blend - base + 4]
-            .copy_from_slice(blend_key(prep.blend));
+        bytes[off.blend - base..off.blend - base + 4].copy_from_slice(blend_key(prep.blend));
         bytes[off.opacity - base] = prep.opacity;
         bytes[off.clipping - base] = u8::from(prep.clipping);
         bytes[off.flags - base] = if prep.visible { 8 } else { 8 | 2 };
@@ -1236,7 +1258,9 @@ fn assemble_patched(
 
     let mut layer_info: Vec<u8> = Vec::new();
     if outs.len() > i16::MAX as usize {
-        return Err(crate::DecodeError::Psd("图层数超过 PSD 上限 (32767)".into()));
+        return Err(crate::DecodeError::Psd(
+            "图层数超过 PSD 上限 (32767)".into(),
+        ));
     }
     push_i16(&mut layer_info, outs.len() as i16);
     for (i, out) in outs.iter().enumerate() {
@@ -1294,17 +1318,12 @@ fn assemble_patched(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::RgbaImage;
     use editcore::{Document, Layer};
+    use image::RgbaImage;
 
     fn gradient(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| {
-            image::Rgba([
-                (x % 256) as u8,
-                (y % 256) as u8,
-                ((x + y) % 256) as u8,
-                255,
-            ])
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255])
         })
     }
 
@@ -1403,11 +1422,8 @@ mod tests {
             ("中文图层", (0, 0), false, 1.0),
             ("右越界层", (13, 2), true, 0.75),
         ];
-        let set = crate::psd_layers::decode_psd_layers(
-            &bytes,
-            crate::DecodeOptions::default(),
-        )
-        .expect("decode_psd_layers");
+        let set = crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
+            .expect("decode_psd_layers");
         assert_eq!(set.layers.len(), expected.len(), "layer count");
         for (i, (name, off, visible, opacity)) in expected.iter().enumerate() {
             let got = &set.layers[i];
@@ -1471,7 +1487,11 @@ mod tests {
             .find(|g| g.name == "组")
             .expect("组记录应写回");
         assert_eq!(group.blend, BlendMode::Multiply);
-        assert!((group.opacity - 0.5).abs() < 0.01, "opacity {}", group.opacity);
+        assert!(
+            (group.opacity - 0.5).abs() < 0.01,
+            "opacity {}",
+            group.opacity
+        );
         assert!(!group.pass_through, "非穿透组不能退化成 pass");
         assert!(group.collapsed, "折叠状态应写回 lsct 2");
     }
@@ -1625,14 +1645,22 @@ mod tests {
         let flat = vec![7u8; w * h];
         let (comp, data) = super::encode_channel(&flat, w, h);
         assert_eq!(comp, 1, "纯色平面应走 RLE");
-        assert!(data.len() < flat.len() / 4, "RLE 体积 {} 不够小", data.len());
+        assert!(
+            data.len() < flat.len() / 4,
+            "RLE 体积 {} 不够小",
+            data.len()
+        );
         assert_eq!(unpack(&data, w, h), flat, "RLE 解回来必须逐字节一致");
 
         // 横跨 128 边界的交替条纹 + 长短 run 混合
         let mut mix = Vec::with_capacity(w * h);
         for y in 0..h {
             for x in 0..w {
-                mix.push(if (x / 3 + y) % 5 == 0 { 0 } else { (x % 7) as u8 * 30 });
+                mix.push(if (x / 3 + y) % 5 == 0 {
+                    0
+                } else {
+                    (x % 7) as u8 * 30
+                });
             }
         }
         let (comp, data) = super::encode_channel(&mix, w, h);
@@ -1678,9 +1706,8 @@ mod tests {
             let mut doc = Document::from_psd_layers((4, 4), vec![seed.clone()]);
             doc.layers[1].knockout = want;
             let bytes = encode_psd(&doc, 90).expect("encode_psd");
-            let set =
-                crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
-                    .expect("decode_psd_layers");
+            let set = crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
+                .expect("decode_psd_layers");
             assert_eq!(set.layers[0].knockout, want);
         }
         let doc = Document::from_psd_layers((4, 4), vec![seed]);
@@ -1920,10 +1947,7 @@ mod tests {
         let bytes = encode_psd(&doc, 90).expect("encode");
         let set = crate::psd_layers::decode_psd_layers(&bytes, crate::DecodeOptions::default())
             .expect("decode");
-        assert!(
-            set.groups[0].raw_style.is_some(),
-            "组隐藏不该丢组样式"
-        );
+        assert!(set.groups[0].raw_style.is_some(), "组隐藏不该丢组样式");
 
         // d) 烘焙被跳过的组（如隐藏组：成员折叠不可见， members_union 为空
         //    → 没有影子层）：没有可双重渲染的像素，样式数据必须原样保住。
@@ -2019,8 +2043,8 @@ mod tests {
         let png = encode_document(&doc, crate::SaveFormat::Image(crate::Format::Png), 90)
             .expect("Image(Png)");
         assert!(png.starts_with(b"\x89PNG"));
-        let decoded = crate::decode_bytes(&png, crate::DecodeOptions::default())
-            .expect("decode_bytes");
+        let decoded =
+            crate::decode_bytes(&png, crate::DecodeOptions::default()).expect("decode_bytes");
         assert_same(&decoded.image, &flat);
     }
 

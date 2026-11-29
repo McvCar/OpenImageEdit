@@ -33,7 +33,10 @@ impl PickedColor {
 
     /// `#rrggbb` (lowercase, alpha dropped — see [`Self::rgb`] for alpha).
     pub fn hex(&self) -> String {
-        format!("#{:02x}{:02x}{:02x}", self.rgba[0], self.rgba[1], self.rgba[2])
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            self.rgba[0], self.rgba[1], self.rgba[2]
+        )
     }
 
     /// `rgb(r, g, b)`, or `rgba(r, g, b, 0.42)` when the pixel is translucent
@@ -50,7 +53,12 @@ impl PickedColor {
     /// `hsl(210, 63%, 40%)` — hue in integer degrees, S/L in whole percent.
     pub fn hsl(&self) -> String {
         let (h, s, l) = hsl_of(self.rgba[0], self.rgba[1], self.rgba[2]);
-        format!("hsl({}, {}%, {}%)", h.round() as i32, (s * 100.0).round() as i32, (l * 100.0).round() as i32)
+        format!(
+            "hsl({}, {}%, {}%)",
+            h.round() as i32,
+            (s * 100.0).round() as i32,
+            (l * 100.0).round() as i32
+        )
     }
 
     /// `cmyk(70%, 30%, 0%, 25%)` — naive conversion (see module docs).
@@ -115,7 +123,12 @@ pub fn cmyk_of(r: u8, g: u8, b: u8) -> (f64, f64, f64, f64) {
         return (0.0, 0.0, 0.0, 1.0);
     }
     let denom = 1.0 - k;
-    ((1.0 - r - k) / denom, (1.0 - g - k) / denom, (1.0 - b - k) / denom, k)
+    (
+        (1.0 - r - k) / denom,
+        (1.0 - g - k) / denom,
+        (1.0 - b - k) / denom,
+        k,
+    )
 }
 
 #[cfg(test)]
@@ -130,7 +143,10 @@ mod tests {
 
     #[test]
     fn opaque_pixel_uses_rgb_translucent_uses_rgba() {
-        assert_eq!(PickedColor::new(0, 0, [12, 34, 56, 255]).rgb(), "rgb(12, 34, 56)");
+        assert_eq!(
+            PickedColor::new(0, 0, [12, 34, 56, 255]).rgb(),
+            "rgb(12, 34, 56)"
+        );
         assert_eq!(
             PickedColor::new(0, 0, [255, 0, 0, 128]).rgb(),
             "rgba(255, 0, 0, 0.50)"
@@ -143,13 +159,31 @@ mod tests {
 
     #[test]
     fn hsl_matches_known_values() {
-        assert_eq!(PickedColor::new(0, 0, [255, 255, 255, 255]).hsl(), "hsl(0, 0%, 100%)");
-        assert_eq!(PickedColor::new(0, 0, [0, 0, 0, 255]).hsl(), "hsl(0, 0%, 0%)");
-        assert_eq!(PickedColor::new(0, 0, [255, 0, 0, 255]).hsl(), "hsl(0, 100%, 50%)");
-        assert_eq!(PickedColor::new(0, 0, [0, 255, 0, 255]).hsl(), "hsl(120, 100%, 50%)");
-        assert_eq!(PickedColor::new(0, 0, [0, 0, 255, 255]).hsl(), "hsl(240, 100%, 50%)");
+        assert_eq!(
+            PickedColor::new(0, 0, [255, 255, 255, 255]).hsl(),
+            "hsl(0, 0%, 100%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [0, 0, 0, 255]).hsl(),
+            "hsl(0, 0%, 0%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [255, 0, 0, 255]).hsl(),
+            "hsl(0, 100%, 50%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [0, 255, 0, 255]).hsl(),
+            "hsl(120, 100%, 50%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [0, 0, 255, 255]).hsl(),
+            "hsl(240, 100%, 50%)"
+        );
         // (0, 128, 255): hue 210°, fully saturated, mid lightness.
-        assert_eq!(PickedColor::new(0, 0, [0, 128, 255, 255]).hsl(), "hsl(210, 100%, 50%)");
+        assert_eq!(
+            PickedColor::new(0, 0, [0, 128, 255, 255]).hsl(),
+            "hsl(210, 100%, 50%)"
+        );
     }
 
     #[test]
@@ -162,15 +196,27 @@ mod tests {
 
     #[test]
     fn cmyk_matches_known_values() {
-        assert_eq!(PickedColor::new(0, 0, [255, 255, 255, 255]).cmyk(), "cmyk(0%, 0%, 0%, 0%)");
-        assert_eq!(PickedColor::new(0, 0, [0, 0, 0, 255]).cmyk(), "cmyk(0%, 0%, 0%, 100%)");
-        assert_eq!(PickedColor::new(0, 0, [255, 0, 0, 255]).cmyk(), "cmyk(0%, 100%, 100%, 0%)");
+        assert_eq!(
+            PickedColor::new(0, 0, [255, 255, 255, 255]).cmyk(),
+            "cmyk(0%, 0%, 0%, 0%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [0, 0, 0, 255]).cmyk(),
+            "cmyk(0%, 0%, 0%, 100%)"
+        );
+        assert_eq!(
+            PickedColor::new(0, 0, [255, 0, 0, 255]).cmyk(),
+            "cmyk(0%, 100%, 100%, 0%)"
+        );
         assert_eq!(
             PickedColor::new(0, 0, [0, 128, 255, 255]).cmyk(),
             "cmyk(100%, 50%, 0%, 0%)"
         );
         // 25% black ink stays a pure K value.
-        assert_eq!(PickedColor::new(0, 0, [191, 191, 191, 255]).cmyk(), "cmyk(0%, 0%, 0%, 25%)");
+        assert_eq!(
+            PickedColor::new(0, 0, [191, 191, 191, 255]).cmyk(),
+            "cmyk(0%, 0%, 0%, 25%)"
+        );
     }
 
     #[test]

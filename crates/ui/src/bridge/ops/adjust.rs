@@ -161,9 +161,7 @@ impl qobject::Bridge {
                 "{{\"phase\":\"ui\",\"event\":\"adjust-commit\",\"applied\":{committed},\"scope\":\"{scope}\"}}"
             );
         } else {
-            println!(
-                "{{\"phase\":\"ui\",\"event\":\"adjust-error\",\"detail\":\"{error}\"}}"
-            );
+            println!("{{\"phase\":\"ui\",\"event\":\"adjust-error\",\"detail\":\"{error}\"}}");
         }
         if committed {
             self.as_mut()

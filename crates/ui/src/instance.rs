@@ -49,11 +49,7 @@ fn pending() -> &'static Mutex<Vec<PathBuf>> {
 }
 
 fn handshake_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|root| {
-        PathBuf::from(root)
-            .join("ImageEdit")
-            .join("instance")
-    })
+    std::env::var_os("APPDATA").map(|root| PathBuf::from(root).join("ImageEdit").join("instance"))
 }
 
 /// Hand `path` to the already running instance.

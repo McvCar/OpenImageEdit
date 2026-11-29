@@ -144,9 +144,14 @@ impl PreviewComposer {
             let mut has_opaque = false;
             let mut has_transparent = false;
             for px in doc.base_image().as_raw().chunks_exact(4) {
-                if px[3] == 255 { has_opaque = true; }
-                else { has_transparent = true; }
-                if has_opaque && has_transparent { break; }
+                if px[3] == 255 {
+                    has_opaque = true;
+                } else {
+                    has_transparent = true;
+                }
+                if has_opaque && has_transparent {
+                    break;
+                }
             }
             self.base_has_hole = has_opaque && has_transparent;
             self.base = None;

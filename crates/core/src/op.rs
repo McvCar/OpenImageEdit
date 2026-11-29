@@ -29,20 +29,39 @@ pub enum EditError {
     GroupLocked,
 }
 
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditOp {
-    TransformDocument { transform: Transform },
-    CropDocument { from: Rect, to: Rect },
+    TransformDocument {
+        transform: Transform,
+    },
+    CropDocument {
+        from: Rect,
+        to: Rect,
+    },
     /// 裁剪到选区**轮廓**（不是包围盒）：画布缩到选区的包围盒，同时把
     /// 轮廓之外的像素按覆盖率清成透明 —— 椭圆/套索/羽化选区裁完是透明
     /// 外形，而不是一块矩形。base 与所有图层一起处理。
     /// 选区坐标是裁剪前的画布坐标；`from` 快照让 undo 精确还原。
-    CropToSelection { from: DocumentSnapshot, selection: SelectionMask },
-    ResizeDocument { from: DocumentSnapshot, to: Size },
-    AddLayer { layer: Layer, index: usize },
-    RemoveLayer { layer: Layer, index: usize },
-    MoveLayer { from: usize, to: usize },
+    CropToSelection {
+        from: DocumentSnapshot,
+        selection: SelectionMask,
+    },
+    ResizeDocument {
+        from: DocumentSnapshot,
+        to: Size,
+    },
+    AddLayer {
+        layer: Layer,
+        index: usize,
+    },
+    RemoveLayer {
+        layer: Layer,
+        index: usize,
+    },
+    MoveLayer {
+        from: usize,
+        to: usize,
+    },
     /// 全量排列快照（组块拖动排序等复杂重排）：两个序列都必须是
     /// `0..layers.len()` 的排列。apply 按 `to_order` 重排，undo 按
     /// `from_order` 还原 —— 比把块移动拆成一串 MoveLayer 可靠
@@ -51,11 +70,23 @@ pub enum EditOp {
         from_order: Vec<usize>,
         to_order: Vec<usize>,
     },
-    SetVisible { index: usize, from: bool, to: bool },
+    SetVisible {
+        index: usize,
+        from: bool,
+        to: bool,
+    },
     /// 图层锁定开关（可撤销）。锁定的层拒绝移动 / 缩放 / 删除 / 排序，
     /// 现在它也进历史 —— 误锁一下能 Ctrl+Z 回来。
-    SetLocked { index: usize, from: bool, to: bool },
-    SetOpacity { index: usize, from: f32, to: f32 },
+    SetLocked {
+        index: usize,
+        from: bool,
+        to: bool,
+    },
+    SetOpacity {
+        index: usize,
+        from: f32,
+        to: f32,
+    },
     /// 图层混合模式（PS 面板顶部下拉）。进历史，可撤销。
     SetBlend {
         index: usize,
@@ -69,10 +100,22 @@ pub enum EditOp {
         to: BlendMode,
     },
     /// 组不透明度：整合成一次应用，不是乘进每个成员。
-    SetGroupOpacity { id: GroupId, from: f32, to: f32 },
+    SetGroupOpacity {
+        id: GroupId,
+        from: f32,
+        to: f32,
+    },
     /// PSD 的 `pass`（穿透）：成员直接与组下方混合，组不是隔离容器。
-    SetGroupPassThrough { id: GroupId, from: bool, to: bool },
-    TranslateLayer { index: usize, from: (i32, i32), to: (i32, i32) },
+    SetGroupPassThrough {
+        id: GroupId,
+        from: bool,
+        to: bool,
+    },
+    TranslateLayer {
+        index: usize,
+        from: (i32, i32),
+        to: (i32, i32),
+    },
     /// P0-1 参数化变换历史：from/to 只存参数 + `Arc<原图>` 的浅引用，
     /// 一条 op 取代整文档快照。P0-2 统一会话启用后，移动 / 缩放 / 旋转
     /// 全部汇流到这里；P0-1 期间 `ScaleLayer` 仍走 Lanczos3 适配层。
@@ -81,17 +124,31 @@ pub enum EditOp {
         from: Option<LayerTransform>,
         to: Option<LayerTransform>,
     },
-    RenameLayer { index: usize, from: String, to: String },
+    RenameLayer {
+        index: usize,
+        from: String,
+        to: String,
+    },
     /// 整份替换分组元数据（组数量很少，全量存最省事且撤销精确）。
     /// 与 `SetLayerGroup` 一起包进 `Batch`，就是一次可撤销的编组 / 解组。
-    SetGroups { from: Vec<LayerGroup>, to: Vec<LayerGroup> },
+    SetGroups {
+        from: Vec<LayerGroup>,
+        to: Vec<LayerGroup>,
+    },
     /// 单层归属变更。`from`/`to` 都记下来，撤销时精确还原。
-    SetLayerGroup { index: usize, from: Option<GroupId>, to: Option<GroupId> },
+    SetLayerGroup {
+        index: usize,
+        from: Option<GroupId>,
+        to: Option<GroupId>,
+    },
     /// Non-destructive "delete selection pixels": the base pixels under the
     /// selection fade out (scaled by the mask's alpha coverage, so a feathered
     /// selection gets a soft edge) while layers stay untouched. The pre-op
     /// snapshot makes undo exact (same pattern as `ResizeDocument`).
-    EraseBasePixels { from: DocumentSnapshot, selection: SelectionMask },
+    EraseBasePixels {
+        from: DocumentSnapshot,
+        selection: SelectionMask,
+    },
     /// Scale a layer's image to `to` (Lanczos3) and move its top-left corner
     /// to `offset`, so handle-driven resizes anchor at the dragged corner /
     /// edge instead of always growing toward the bottom-right. The pre-op
@@ -110,20 +167,35 @@ pub enum EditOp {
     /// base and the other layers stay put). The offset is untouched — the
     /// layer occupies the same box, its pixels are just mirrored inside it.
     /// Purely self-inverse for flips; rotations undo through `inverted()`.
-    TransformLayer { index: usize, transform: Transform },
+    TransformLayer {
+        index: usize,
+        transform: Transform,
+    },
     /// "删除背景"：像素清空成透明，图层条目本身保留（栈结构不变）。
     /// 撤销用快照精确还原。
-    DeleteBase { from: DocumentSnapshot },
+    DeleteBase {
+        from: DocumentSnapshot,
+    },
     /// 显示 / 隐藏背景层（眼睛图标）。纯标志翻转，不走快照。
-    SetBaseVisible { from: bool, to: bool },
+    SetBaseVisible {
+        from: bool,
+        to: bool,
+    },
     /// Change the canvas resolution WITHOUT resampling any pixels: content
     /// keeps its size and is re-anchored to the center of the new canvas
     /// (clipped when shrinking, transparent padding when growing). The
     /// pre-op snapshot makes undo exact (same pattern as `ResizeDocument`).
-    CanvasResize { from: DocumentSnapshot, to: Size },
+    CanvasResize {
+        from: DocumentSnapshot,
+        to: Size,
+    },
     /// Restyle / move / resize a markup layer. `index` is the **layer index**,
     /// `from`/`to` are the mark before and after (layer attributes untouched).
-    UpdateMark { index: usize, from: Mark, to: Mark },
+    UpdateMark {
+        index: usize,
+        from: Mark,
+        to: Mark,
+    },
     /// Bake a color adjustment into the target's pixels ("调整颜色" panel).
     /// Only the pre-op image of the scope is stored; redo recomputes
     /// `adjust(from)`, so a 50 MP base costs one extra image instead of two.
@@ -166,7 +238,10 @@ pub enum EditOp {
     },
     /// 边界 / 平滑 / 羽化 参数调整。单独一种 op 是为了合并：数字框连点几
     /// 下箭头不该塞进五条历史（见 `History::push`）。
-    SelectionOptions { from: SelOps, to: SelOps },
+    SelectionOptions {
+        from: SelOps,
+        to: SelOps,
+    },
 }
 
 impl EditOp {
@@ -245,13 +320,10 @@ impl EditOp {
                 Ok(())
             }
             EditOp::ReorderLayers { to_order, .. } => {
-                if to_order.len() != doc.layers.len()
-                    || !is_permutation(to_order)
-                {
+                if to_order.len() != doc.layers.len() || !is_permutation(to_order) {
                     return Err(EditError::LayerIndex(doc.layers.len()));
                 }
-                let reordered: Vec<_> =
-                    to_order.iter().map(|&i| doc.layers[i].clone()).collect();
+                let reordered: Vec<_> = to_order.iter().map(|&i| doc.layers[i].clone()).collect();
                 doc.layers = reordered;
                 Ok(())
             }
@@ -371,7 +443,13 @@ impl EditOp {
                 erase_base_pixels(doc, selection);
                 Ok(())
             }
-            EditOp::ScaleLayer { index, from, to, offset, flip } => {
+            EditOp::ScaleLayer {
+                index,
+                from,
+                to,
+                offset,
+                flip,
+            } => {
                 if to.width < 1 || to.height < 1 {
                     return Err(EditError::InvalidCanvasSize);
                 }
@@ -412,12 +490,7 @@ impl EditOp {
                 // ★旋转 / 斜切过的图层不再退回「从当前位图再采一次」的老路
                 //（那会让「拉伸 → 旋转 → 再拉伸」每轮多一次插值：框越拉越大、
                 // 图越拉越糊）。统一按目标外接框反解 scale，source 恒为原图。
-                let target = RectF::new(
-                    offset.0 as f64,
-                    offset.1 as f64,
-                    final_w,
-                    final_h,
-                );
+                let target = RectF::new(offset.0 as f64, offset.1 as f64, final_w, final_h);
                 if !t.set_bounds_rect(target, 0) {
                     return Err(EditError::InvalidCanvasSize);
                 }
@@ -468,7 +541,9 @@ impl EditOp {
                 }
             }
             EditOp::AdjustPixels {
-                target, from, params,
+                target,
+                from,
+                params,
             } => {
                 let adjusted = params.apply_to(from);
                 match target {
@@ -586,13 +661,10 @@ impl EditOp {
                 Ok(())
             }
             EditOp::ReorderLayers { from_order, .. } => {
-                if from_order.len() != doc.layers.len()
-                    || !is_permutation(from_order)
-                {
+                if from_order.len() != doc.layers.len() || !is_permutation(from_order) {
                     return Err(EditError::LayerIndex(doc.layers.len()));
                 }
-                let restored: Vec<_> =
-                    from_order.iter().map(|&i| doc.layers[i].clone()).collect();
+                let restored: Vec<_> = from_order.iter().map(|&i| doc.layers[i].clone()).collect();
                 doc.layers = restored;
                 Ok(())
             }
@@ -752,34 +824,32 @@ impl EditOp {
                     LayerContent::Raster(_) => Err(EditError::MarkIndex(*index)),
                 }
             }
-            EditOp::AdjustPixels { target, from, .. } => {
-                match target {
-                    AdjustTarget::Base => {
-                        doc.layers[0].ensure_baked();
-                        match doc.layers[0].image_mut() {
-                            Some(img) => {
-                                *img = from.clone();
-                                Ok(())
-                            }
-                            None => Err(EditError::LayerIndex(0)),
+            EditOp::AdjustPixels { target, from, .. } => match target {
+                AdjustTarget::Base => {
+                    doc.layers[0].ensure_baked();
+                    match doc.layers[0].image_mut() {
+                        Some(img) => {
+                            *img = from.clone();
+                            Ok(())
                         }
-                    }
-                    AdjustTarget::Layer(index) => {
-                        let layer = doc
-                            .layers
-                            .get_mut(*index)
-                            .ok_or(EditError::LayerIndex(*index))?;
-                        layer.ensure_baked();
-                        match layer.image_mut() {
-                            Some(img) => {
-                                *img = from.clone();
-                                Ok(())
-                            }
-                            None => Err(EditError::LayerIndex(*index)),
-                        }
+                        None => Err(EditError::LayerIndex(0)),
                     }
                 }
-            }
+                AdjustTarget::Layer(index) => {
+                    let layer = doc
+                        .layers
+                        .get_mut(*index)
+                        .ok_or(EditError::LayerIndex(*index))?;
+                    layer.ensure_baked();
+                    match layer.image_mut() {
+                        Some(img) => {
+                            *img = from.clone();
+                            Ok(())
+                        }
+                        None => Err(EditError::LayerIndex(*index)),
+                    }
+                }
+            },
             EditOp::PixelPatch {
                 target,
                 rect,
@@ -854,13 +924,14 @@ impl History {
     }
 }
 
-
 /// `order` 是否为 `0..len` 的排列（每个值恰好出现一次）。
 fn is_permutation(order: &[usize]) -> bool {
     let n = order.len();
     let mut seen = vec![false; n];
-    order.iter().all(|&i| i < n && !seen[i] && {
-        seen[i] = true;
-        true
+    order.iter().all(|&i| {
+        i < n && !seen[i] && {
+            seen[i] = true;
+            true
+        }
     })
 }

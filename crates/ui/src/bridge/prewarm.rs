@@ -14,8 +14,8 @@
 //! 解码，预热只会白跑一遍。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use decode::decode_path;

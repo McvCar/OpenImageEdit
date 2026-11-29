@@ -1,9 +1,9 @@
 use core::pin::Pin;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use cxx_qt_lib::{QString, QUrl};
@@ -18,18 +18,18 @@ use editcore::{
 };
 use image::RgbaImage;
 
-mod ops;
-mod geom;
 mod config;
+mod geom;
+mod meminfo;
+mod ops;
 mod paths;
 mod prewarm;
 mod session;
-mod meminfo;
-pub(in crate::bridge) use geom::*;
 pub(in crate::bridge) use config::*;
+pub(in crate::bridge) use geom::*;
+pub(in crate::bridge) use meminfo as mem;
 pub(in crate::bridge) use paths::*;
 pub(in crate::bridge) use session::*;
-pub(in crate::bridge) use meminfo as mem;
 
 /// Kick off the decode of the first file before the window exists, so the
 /// decode overlaps Qt/QML start-up instead of following it. See the module
@@ -486,25 +486,11 @@ pub mod qobject {
         /// opposite corners (image coords). `mode`: 0 replace, 1 add,
         /// 2 subtract, 3 intersect.
         #[qinvokable]
-        fn sel_set_rect(
-            self: Pin<&mut Self>,
-            x0: f64,
-            y0: f64,
-            x1: f64,
-            y1: f64,
-            mode: i32,
-        );
+        fn sel_set_rect(self: Pin<&mut Self>, x0: f64, y0: f64, x1: f64, y1: f64, mode: i32);
 
         /// Same as `sel_set_rect` for an ellipse inscribed in the drag box.
         #[qinvokable]
-        fn sel_set_ellipse(
-            self: Pin<&mut Self>,
-            x0: f64,
-            y0: f64,
-            x1: f64,
-            y1: f64,
-            mode: i32,
-        );
+        fn sel_set_ellipse(self: Pin<&mut Self>, x0: f64, y0: f64, x1: f64, y1: f64, mode: i32);
 
         /// Freehand lasso / polygonal lasso: `"x,y x,y …"` image coords.
         #[qinvokable]
@@ -882,12 +868,7 @@ pub mod qobject {
         /// QML 拆两次调用会因 layers_json 同步重建销毁 delegate、丢掉
         /// 第二步；to_z < 0 = 只归组不落位。
         #[qinvokable]
-        fn move_layer_to_group_at(
-            self: Pin<&mut Self>,
-            index: i32,
-            group_id: i32,
-            to_z: i32,
-        );
+        fn move_layer_to_group_at(self: Pin<&mut Self>, index: i32, group_id: i32, to_z: i32);
 
         /// 组归组 + z 排序一步完成（面板拖组跨容器）：单条 Batch 历史。
         /// target_id < 0 = 只排序；anchor <= 0 = 只归组。
@@ -1020,12 +1001,7 @@ pub mod qobject {
 
         /// Add a freehand Brush mark; `points` is "x,y x,y …" image coords.
         #[qinvokable]
-        fn add_brush_mark(
-            self: Pin<&mut Self>,
-            points: &QString,
-            stroke: i32,
-            color: &QString,
-        );
+        fn add_brush_mark(self: Pin<&mut Self>, points: &QString, stroke: i32, color: &QString);
 
         /// Add a Mosaic brush mark; `cell` is the pixelation block size
         /// (the "strength"). The stroke path is "x,y x,y …" image coords.
@@ -1035,14 +1011,7 @@ pub mod qobject {
         /// Add a Mosaic region mark: the whole rect is pixelated. (x, y) is
         /// one corner, (x1, y1) the opposite one, in image coords.
         #[qinvokable]
-        fn add_mosaic_rect(
-            self: Pin<&mut Self>,
-            x0: f64,
-            y0: f64,
-            x1: f64,
-            y1: f64,
-            cell: i32,
-        );
+        fn add_mosaic_rect(self: Pin<&mut Self>, x0: f64, y0: f64, x1: f64, y1: f64, cell: i32);
 
         /// Add a Text mark anchored at (x, y) top-left; the natural text
         /// size is measured with the named font and stored as the mark rect.
@@ -1187,9 +1156,18 @@ pub mod qobject {
         /// 数值面板写回：x/y/w/h 是变换后外接框（图像坐标），rotation 单位度。
         /// 一次调用 = 一条 SetLayerTransform 历史。
         #[qinvokable]
-        fn transform_set_params(self: Pin<&mut Self>, x: f64, y: f64, w: f64, h: f64,
-                                rotation: f64, flip_x: bool, flip_y: bool,
-                                lock_ratio: bool, ref_point: i32) -> bool;
+        fn transform_set_params(
+            self: Pin<&mut Self>,
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+            rotation: f64,
+            flip_x: bool,
+            flip_y: bool,
+            lock_ratio: bool,
+            ref_point: i32,
+        ) -> bool;
         /// QML 手势透传修饰键位掩码与显示比例（Rust 侧统一解释，D17）。
         #[qinvokable]
         fn transform_mods(self: Pin<&mut Self>, mods: i32, disp_scale: f64);
@@ -1197,23 +1175,53 @@ pub mod qobject {
         // ---- P0-2b2 统一变换三件套（旧 *_begin/update/end 保留别名）----
         /// gesture: 0=move 1=scale 2=rotate；px/py 为图像坐标。
         #[qinvokable]
-        fn transform_begin(self: Pin<&mut Self>, gesture: i32, index: i32,
-                           px: f64, py: f64, mods: i32, disp_scale: f64) -> bool;
+        fn transform_begin(
+            self: Pin<&mut Self>,
+            gesture: i32,
+            index: i32,
+            px: f64,
+            py: f64,
+            mods: i32,
+            disp_scale: f64,
+        ) -> bool;
         #[qinvokable]
-        fn transform_update(self: Pin<&mut Self>, gesture: i32, px: f64, py: f64,
-                            mods: i32, disp_scale: f64) -> bool;
+        fn transform_update(
+            self: Pin<&mut Self>,
+            gesture: i32,
+            px: f64,
+            py: f64,
+            mods: i32,
+            disp_scale: f64,
+        ) -> bool;
         #[qinvokable]
         fn transform_end(self: Pin<&mut Self>, commit: bool, mods: i32) -> bool;
         /// ★P1-A：缩放手势语义求解（锁比例 / 从中心 / 斜切 / 吸附都在
         /// Rust 解出），返回 `{"x","y","w","h","fx","fy","kx","ky","cx","cy"}`。
         #[qinvokable]
-        fn transform_solve_scale(self: Pin<&mut Self>, sx: f64, sy: f64, sw: f64, sh: f64,
-                                 role: QString, dx: f64, dy: f64, mods: i32,
-                                 disp_scale: f64) -> QString;
+        fn transform_solve_scale(
+            self: Pin<&mut Self>,
+            sx: f64,
+            sy: f64,
+            sw: f64,
+            sh: f64,
+            role: QString,
+            dx: f64,
+            dy: f64,
+            mods: i32,
+            disp_scale: f64,
+        ) -> QString;
         /// 八向缩放吸附：返回 `{"dx":..,"dy":..}`，只让 `edges` 指定的边参与。
         #[qinvokable]
-        fn transform_snap_rect(self: Pin<&mut Self>, x: f64, y: f64, w: f64, h: f64,
-                               edges: i32, mods: i32, disp_scale: f64) -> QString;
+        fn transform_snap_rect(
+            self: Pin<&mut Self>,
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+            edges: i32,
+            mods: i32,
+            disp_scale: f64,
+        ) -> QString;
         #[qinvokable]
         fn guides_state(self: Pin<&mut Self>) -> QString;
 
@@ -1791,7 +1799,6 @@ impl Default for BridgeRust {
     }
 }
 
-
 impl qobject::Bridge {
     /// Open the previous/next image file in the loaded file's folder. The
     /// dirty check happens in QML (confirm overlay) before calling this.
@@ -1830,7 +1837,8 @@ impl qobject::Bridge {
         let light = self.checker_light().to_string();
         let dark = self.checker_dark().to_string();
         if let Some(url) = write_checker_tile_bmp(&light, &dark, slot) {
-            self.as_mut().set_checker_tile_url(QString::from(url.as_str()));
+            self.as_mut()
+                .set_checker_tile_url(QString::from(url.as_str()));
         }
     }
 
@@ -1920,7 +1928,8 @@ impl qobject::Bridge {
             format!("[{}]", parts.join(","))
         };
         if self.picker_history().to_string() != json {
-            self.as_mut().set_picker_history(QString::from(json.as_str()));
+            self.as_mut()
+                .set_picker_history(QString::from(json.as_str()));
         }
     }
 
@@ -1967,8 +1976,7 @@ impl qobject::Bridge {
                 None => return,
             }
         };
-        self.as_mut()
-            .set_layers_json(QString::from(json.as_str()));
+        self.as_mut().set_layers_json(QString::from(json.as_str()));
         self.as_mut().publish_groups(groups);
         // 图层增删 / 重排之后多选集合可能指向已经不存在的 id，顺手校准。
         self.as_mut().sync_layer_selection();
@@ -1978,8 +1986,7 @@ impl qobject::Bridge {
     /// 拖动帧里内容不变就不发信号。
     fn publish_groups(mut self: Pin<&mut Self>, json: String) {
         if self.groups_json().to_string() != json {
-            self.as_mut()
-                .set_groups_json(QString::from(json.as_str()));
+            self.as_mut().set_groups_json(QString::from(json.as_str()));
         }
     }
 
@@ -2024,9 +2031,7 @@ impl qobject::Bridge {
                 self.refresh_preview();
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -2092,8 +2097,7 @@ impl qobject::Bridge {
         if let Some(rx) = prewarm::take(path) {
             *self.decode_job.borrow_mut() = Some(rx);
             self.as_mut().set_loading(true);
-            self.as_mut()
-                .set_status(QString::from("正在打开…"));
+            self.as_mut().set_status(QString::from("正在打开…"));
             return;
         }
         let (tx, rx) = mpsc::channel::<DecodeMsg>();
@@ -2121,8 +2125,7 @@ impl qobject::Bridge {
         // Dropping the previous receiver (if any) discards its result.
         *self.decode_job.borrow_mut() = Some(rx);
         self.as_mut().set_loading(true);
-        self.as_mut()
-            .set_status(QString::from("正在打开…"));
+        self.as_mut().set_status(QString::from("正在打开…"));
     }
 
     /// Drain the finished decode job (QML poll timer drives this). Applying
@@ -2152,7 +2155,13 @@ impl qobject::Bridge {
         );
         let viewport = *self.viewport.borrow();
         let opts = self.decode_opts();
-        match Session::open(path, viewport, (*self.save_quality()).clamp(1, 100) as u8, opts, self.dpr.get()) {
+        match Session::open(
+            path,
+            viewport,
+            (*self.save_quality()).clamp(1, 100) as u8,
+            opts,
+            self.dpr.get(),
+        ) {
             Ok((session, ms)) => {
                 if let Some((w, h)) = session.downsampled_from {
                     println!(
@@ -2192,8 +2201,7 @@ impl qobject::Bridge {
         let layer_only = match transform {
             Transform::FlipHorizontal | Transform::FlipVertical => {
                 let ix = *self.selected_layer();
-                self.selected_guard(ix)
-                    .filter(|ix| !self.layer_locked(*ix))
+                self.selected_guard(ix).filter(|ix| !self.layer_locked(*ix))
             }
             _ => None,
         };
@@ -2267,10 +2275,7 @@ impl qobject::Bridge {
     fn select_newest_mark(mut self: Pin<&mut Self>) {
         let count = {
             let guard = self.session.borrow();
-            guard
-                .as_ref()
-                .map(|s| s.doc.mark_count())
-                .unwrap_or(0)
+            guard.as_ref().map(|s| s.doc.mark_count()).unwrap_or(0)
         } as i32;
         self.as_mut().set_selected_mark(count - 1);
         self.as_mut().refresh_preview();
@@ -2330,8 +2335,7 @@ impl qobject::Bridge {
                 let dpr = self.dpr.get();
                 let phys_w = ((display.width as f64 * dpr).round() as u32).max(1);
                 let phys_h = ((display.height as f64 * dpr).round() as u32).max(1);
-                let degraded =
-                    !live && (preview.width < phys_w || preview.height < phys_h);
+                let degraded = !live && (preview.width < phys_w || preview.height < phys_h);
                 // 校准状态每帧同步给菜单勾选与状态栏；只有值变化才 set，
                 // 否则 QML 的属性变更信号会反复重建菜单。提示放在 status
                 // 最前面 —— 状态栏会省略中段长文本，放末尾等于没写。
@@ -2424,7 +2428,8 @@ impl qobject::Bridge {
                     "[]".to_string()
                 };
                 if self.guides_json().to_string() != guides {
-                    self.as_mut().set_guides_json(QString::from(guides.as_str()));
+                    self.as_mut()
+                        .set_guides_json(QString::from(guides.as_str()));
                 }
                 let values = self
                     .session
@@ -2478,16 +2483,14 @@ impl qobject::Bridge {
                 {
                     let count = {
                         let guard = self.session.borrow();
-                        guard
-                            .as_ref()
-                            .map(|s| s.doc.mark_count())
-                            .unwrap_or(0)
+                        guard.as_ref().map(|s| s.doc.mark_count()).unwrap_or(0)
                     } as i32;
                     if *self.selected_mark() < -1 || *self.selected_mark() >= count {
                         self.as_mut().set_selected_mark(-1);
                     }
                 }
-                self.as_mut().set_default_save_url(QString::from(save_url.as_str()));
+                self.as_mut()
+                    .set_default_save_url(QString::from(save_url.as_str()));
                 self.as_mut().set_status(QString::from(status.as_str()));
                 println!(
                     "{{\"phase\":\"ui\",\"event\":\"preview-ready\",\"zoom\":{zoom_percent},\"display\":\"{}x{}\",\"preview\":\"{}x{}\",\"undo\":{can_undo},\"redo\":{can_redo},\"ms\":{render_ms}}}",

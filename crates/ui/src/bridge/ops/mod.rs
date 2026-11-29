@@ -5,22 +5,22 @@
 //! 助手方法无需改可见性。`#[qproperty]/#[qinvokable]` 声明全在 mod.rs 的
 //! `qobject` 块里，这里只是实现体。
 
-pub(super) mod script;
-pub(super) mod shell;
-pub(super) mod settings;
-pub(super) mod document;
-pub(super) mod view;
-pub(super) mod canvas;
-pub(super) mod layers;
-pub(super) mod layer_cmds;
-pub(super) mod groups;
 pub(super) mod adjust;
-pub(super) mod picker;
+pub(super) mod canvas;
 pub(super) mod clipboard;
-pub(super) mod sysclip;
 pub(super) mod cursor;
+pub(super) mod document;
+pub(super) mod groups;
+pub(super) mod layer_cmds;
+pub(super) mod layers;
 pub(super) mod marks;
-pub(super) mod selection;
 pub(super) mod paint;
-pub(super) mod transform;
+pub(super) mod picker;
 pub(super) mod rename;
+pub(super) mod script;
+pub(super) mod selection;
+pub(super) mod settings;
+pub(super) mod shell;
+pub(super) mod sysclip;
+pub(super) mod transform;
+pub(super) mod view;

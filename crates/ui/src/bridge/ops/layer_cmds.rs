@@ -42,10 +42,7 @@ impl qobject::Bridge {
     }
 
     /// 把一组下标写回多选状态（内部统一走稳定 id），并发布给 QML。
-    pub(in crate::bridge) fn set_selection_indices(
-        mut self: Pin<&mut Self>,
-        indices: &[usize],
-    ) {
+    pub(in crate::bridge) fn set_selection_indices(mut self: Pin<&mut Self>, indices: &[usize]) {
         let ids: Vec<u32> = {
             let guard = self.session.borrow();
             match guard.as_ref() {
@@ -162,11 +159,7 @@ impl qobject::Bridge {
                 Some(session) => {
                     let alive: Vec<u32> = session.doc.layers.iter().map(|l| l.id).collect();
                     let pid = if primary >= 0 {
-                        session
-                            .doc
-                            .layers
-                            .get(primary as usize)
-                            .map(|l| l.id)
+                        session.doc.layers.get(primary as usize).map(|l| l.id)
                     } else {
                         None
                     };
@@ -220,7 +213,11 @@ impl qobject::Bridge {
                     current.push(ix);
                 }
                 // 取消掉的是主选中层时，把主选中层让给集合里剩下的最后一层。
-                let primary = if current.contains(&ix) { ix } else { *current.last().unwrap_or(&ix) };
+                let primary = if current.contains(&ix) {
+                    ix
+                } else {
+                    *current.last().unwrap_or(&ix)
+                };
                 self.as_mut().set_selected_layer(primary as i32);
                 self.as_mut().set_selection_indices(&current);
             }
@@ -382,7 +379,13 @@ impl qobject::Bridge {
             match guard.as_mut() {
                 None => Err("no document".into()),
                 Some(session) => {
-                    if session.doc.layers.get(top).map(|l| l.locked).unwrap_or(true) {
+                    if session
+                        .doc
+                        .layers
+                        .get(top)
+                        .map(|l| l.locked)
+                        .unwrap_or(true)
+                    {
                         Err("图层已锁定，先解锁再合并".into())
                     } else {
                         match session.doc.merge_down(top) {
@@ -434,8 +437,7 @@ impl qobject::Bridge {
                     targets.len()
                 )
             } else {
-                "合并需要选中两个以上的图层：Ctrl+点击图层行（画布上的图层也可以）多选"
-                    .to_string()
+                "合并需要选中两个以上的图层：Ctrl+点击图层行（画布上的图层也可以）多选".to_string()
             };
             self.as_mut().set_status(QString::from(message.as_str()));
             return;
@@ -447,15 +449,18 @@ impl qobject::Bridge {
         let gid = *self.selected_group_id();
         let merge_group = gid > 0 && {
             let guard = self.session.borrow();
-            guard.as_ref().map(|s| {
-                if s.doc.find_group(gid as u32).is_none() {
-                    return false;
-                }
-                let mut members = s.doc.group_subtree_layers(gid as u32);
-                members.retain(|&i| i > 0 && !s.doc.layers[i].synthetic);
-                members.sort_unstable();
-                members == targets // targets 已在上面过滤 i>0 且本身升序
-            }).unwrap_or(false)
+            guard
+                .as_ref()
+                .map(|s| {
+                    if s.doc.find_group(gid as u32).is_none() {
+                        return false;
+                    }
+                    let mut members = s.doc.group_subtree_layers(gid as u32);
+                    members.retain(|&i| i > 0 && !s.doc.layers[i].synthetic);
+                    members.sort_unstable();
+                    members == targets // targets 已在上面过滤 i>0 且本身升序
+                })
+                .unwrap_or(false)
         };
         let viewport = *self.viewport.borrow();
         let result: Result<usize, String> = {
@@ -504,7 +509,8 @@ impl qobject::Bridge {
                 println!(
                     "{{\"phase\":\"ui\",\"event\":\"layers-merged\",\"at\":{at},\
                      \"count\":{},\"group\":{}}}",
-                    targets.len(), merge_group
+                    targets.len(),
+                    merge_group
                 );
             }
             Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
@@ -551,9 +557,13 @@ impl qobject::Bridge {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
                 None => Err("no document".into()),
-                Some(session) => session.doc.flatten_stack().map_err(|e| e.to_string()).map(|()| {
-                    session.dirty = true;
-                }),
+                Some(session) => session
+                    .doc
+                    .flatten_stack()
+                    .map_err(|e| e.to_string())
+                    .map(|()| {
+                        session.dirty = true;
+                    }),
             }
         };
         match result {
@@ -584,7 +594,13 @@ impl qobject::Bridge {
             };
             let mut done = 0usize;
             for &i in targets.iter().rev() {
-                if session.doc.layers.get(i).map(|l| l.is_mark()).unwrap_or(false) {
+                if session
+                    .doc
+                    .layers
+                    .get(i)
+                    .map(|l| l.is_mark())
+                    .unwrap_or(false)
+                {
                     match session.doc.rasterize_mark(i) {
                         Ok(_) => done += 1,
                         Err(e) => return Err(e.to_string()),
@@ -608,14 +624,11 @@ impl qobject::Bridge {
                 }
                 self.as_mut().refresh_preview();
                 self.as_mut().sync_layer_selection();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"mark-rasterized\",\"count\":{done}}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"mark-rasterized\",\"count\":{done}}}");
             }
             Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
-
 
     /// 图层缩略图的 file:// URL（面板每行一张）。
     ///
@@ -658,9 +671,7 @@ impl qobject::Bridge {
             };
             layer.thumbnail(THUMB_EDGE)
         };
-        let path = std::env::temp_dir().join(format!(
-            "imageedit-thumb-{sid}-{lid}-{epoch}.png"
-        ));
+        let path = std::env::temp_dir().join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
         if thumb.save(&path).is_err() {
             return QString::default();
         }
@@ -687,9 +698,10 @@ impl qobject::Bridge {
             self.as_mut().set_status(QString::from("未知的对齐方式"));
             return;
         };
-        self.as_mut().align_or_distribute(|doc, targets, reference| {
-            doc.align_layers(&targets, edge, reference)
-        });
+        self.as_mut()
+            .align_or_distribute(|doc, targets, reference| {
+                doc.align_layers(&targets, edge, reference)
+            });
     }
 
     /// 分布：首尾不动，中间按中心等距铺开。
@@ -698,9 +710,8 @@ impl qobject::Bridge {
             self.as_mut().set_status(QString::from("未知的分布方向"));
             return;
         };
-        self.as_mut().align_or_distribute(|doc, targets, _reference| {
-            doc.distribute_layers(&targets, axis)
-        });
+        self.as_mut()
+            .align_or_distribute(|doc, targets, _reference| doc.distribute_layers(&targets, axis));
     }
 
     /// 对齐 / 分布共用的执行 + 刷新外壳。
@@ -755,9 +766,7 @@ impl qobject::Bridge {
                 }
                 self.as_mut().refresh_preview();
                 self.as_mut().sync_layer_selection();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"layer-align\",\"count\":{n}}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"layer-align\",\"count\":{n}}}");
             }
             Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }

@@ -88,12 +88,7 @@ impl super::PreviewComposer {
                     // P1-A 质量分层（D14/R11）：拖动帧用双线性（Triangle），
                     // 不再 Nearest 马赛克；落定仍走 HQ（Lanczos3/sample HQ），
                     // 「不许把落定画质降到拖动水平」的反向约束照旧。
-                    let mut img = image::imageops::resize(
-                        snapshot,
-                        nw,
-                        nh,
-                        FilterType::Triangle,
-                    );
+                    let mut img = image::imageops::resize(snapshot, nw, nh, FilterType::Triangle);
                     if flip.0 {
                         img = image::imageops::flip_horizontal(&img);
                     }
@@ -116,8 +111,20 @@ impl super::PreviewComposer {
                 }
                 _ => (*src).clone(),
             };
-            Self::blend_layer(&mut out, target, &stretched, ox, oy, drag_opacity, drag_blend, None, None, None,
-                              stretched.width(), stretched.height());
+            Self::blend_layer(
+                &mut out,
+                target,
+                &stretched,
+                ox,
+                oy,
+                drag_opacity,
+                drag_blend,
+                None,
+                None,
+                None,
+                stretched.width(),
+                stretched.height(),
+            );
         }
         doc.apply_display_color(&mut out);
         out
@@ -226,8 +233,20 @@ impl super::PreviewComposer {
                 }
                 _ => active,
             };
-            Self::blend_layer(&mut out, target, &stretched, 0, 0, drag_opacity, drag_blend, None, None, None,
-                              stretched.width(), stretched.height());
+            Self::blend_layer(
+                &mut out,
+                target,
+                &stretched,
+                0,
+                0,
+                drag_opacity,
+                drag_blend,
+                None,
+                None,
+                None,
+                stretched.width(),
+                stretched.height(),
+            );
         }
         doc.apply_display_color(&mut out);
         out
@@ -320,8 +339,20 @@ impl super::PreviewComposer {
                 }
                 _ => rotated,
             };
-            Self::blend_layer(&mut out, target, &src, ox, oy, drag_opacity, drag_blend, None, None, None,
-                              src.width(), src.height());
+            Self::blend_layer(
+                &mut out,
+                target,
+                &src,
+                ox,
+                oy,
+                drag_opacity,
+                drag_blend,
+                None,
+                None,
+                None,
+                src.width(),
+                src.height(),
+            );
         }
         doc.apply_display_color(&mut out);
         out

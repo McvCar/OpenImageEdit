@@ -1,6 +1,8 @@
 /// Exposed for the diagnostic test below.
 #[cfg(test)]
-pub(crate) fn parse_layer_effects_for_debug(bytes: &[u8]) -> Option<Vec<psd::effects::LayerEffect>> {
+pub(crate) fn parse_layer_effects_for_debug(
+    bytes: &[u8],
+) -> Option<Vec<psd::effects::LayerEffect>> {
     psd::effects::parse_layer_effects(bytes)
 }
 
@@ -25,9 +27,14 @@ mod debug_probe {
         while let Some(off) = find(&bytes[i..], b"vstk") {
             let at = i + off;
             i = at + 4;
-            let Some(len_bytes) = bytes.get(at + 4..at + 8) else { break };
-            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
-            let Some(block) = bytes.get(at + 8..at + 8 + len) else { continue };
+            let Some(len_bytes) = bytes.get(at + 4..at + 8) else {
+                break;
+            };
+            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]])
+                as usize;
+            let Some(block) = bytes.get(at + 8..at + 8 + len) else {
+                continue;
+            };
             blocks += 1;
             match psd::vector::parse_vector_stroke(block) {
                 Some(s) => {
@@ -73,13 +80,22 @@ mod debug_probe {
         while let Some(off) = find(&bytes[i..], b"lfx2") {
             let at = i + off;
             i = at + 4;
-            let Some(len_bytes) = bytes.get(at + 4..at + 8) else { break };
-            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
-            let Some(block) = bytes.get(at + 8..at + 8 + len) else { continue };
-            let Some(root) = parse_block2(block) else { continue };
+            let Some(len_bytes) = bytes.get(at + 4..at + 8) else {
+                break;
+            };
+            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]])
+                as usize;
+            let Some(block) = bytes.get(at + 8..at + 8 + len) else {
+                continue;
+            };
+            let Some(root) = parse_block2(block) else {
+                continue;
+            };
             blocks += 1;
             for (key, value) in &root.items {
-                let DescriptorValue::Descriptor(d) = value else { continue };
+                let DescriptorValue::Descriptor(d) = value else {
+                    continue;
+                };
                 effects += 1;
                 let key_s = String::from_utf8_lossy(key).to_string();
                 if seen_keys.insert(key_s.clone()) {
@@ -130,7 +146,10 @@ mod debug_probe {
                     println!(
                         "contour on {} children {:?} pts {:?}",
                         String::from_utf8_lossy(key),
-                        c.items.iter().map(|(k, _)| String::from_utf8_lossy(k).to_string()).collect::<Vec<_>>(),
+                        c.items
+                            .iter()
+                            .map(|(k, _)| String::from_utf8_lossy(k).to_string())
+                            .collect::<Vec<_>>(),
                         pts
                     );
                 }
@@ -142,7 +161,10 @@ mod debug_probe {
         for (k, v) in list {
             println!("{v:>5}  {k}");
         }
-        let _ = (parse_block2 as fn(&[u8]) -> Option<Descriptor>, &mut printed);
+        let _ = (
+            parse_block2 as fn(&[u8]) -> Option<Descriptor>,
+            &mut printed,
+        );
     }
 
     /// Normalised (x, y) control points of a contour descriptor (`Crv ` list of
@@ -150,10 +172,16 @@ mod debug_probe {
     fn contour_points(c: &psd::descriptor::Descriptor) -> Vec<(f32, f32)> {
         use psd::descriptor::DescriptorValue;
         let mut out = Vec::new();
-        let Some(list) = c.list(b"Crv ") else { return out };
+        let Some(list) = c.list(b"Crv ") else {
+            return out;
+        };
         for item in list {
-            let DescriptorValue::Descriptor(p) = item else { continue };
-            let (Some(x), Some(y)) = (p.number(b"Hrzn"), p.number(b"Vrtc")) else { continue };
+            let DescriptorValue::Descriptor(p) = item else {
+                continue;
+            };
+            let (Some(x), Some(y)) = (p.number(b"Hrzn"), p.number(b"Vrtc")) else {
+                continue;
+            };
             out.push((x as f32, y as f32));
         }
         out
@@ -181,7 +209,8 @@ mod debug_probe {
             let Some(len_bytes) = bytes.get(at + 4..at + 8) else {
                 break;
             };
-            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
+            let len = u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]])
+                as usize;
             let Some(block) = bytes.get(at + 8..at + 8 + len) else {
                 continue;
             };
@@ -193,7 +222,10 @@ mod debug_probe {
                 }
                 None => {
                     if seen <= 3 {
-                        println!("block at {at} len {len} head {:02x?}", &block[..block.len().min(24)]);
+                        println!(
+                            "block at {at} len {len} head {:02x?}",
+                            &block[..block.len().min(24)]
+                        );
                     }
                 }
             }
@@ -204,5 +236,4 @@ mod debug_probe {
     fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         haystack.windows(needle.len()).position(|w| w == needle)
     }
-
 }

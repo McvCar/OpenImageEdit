@@ -16,13 +16,13 @@ use std::path::Path;
 
 use imageedit_thumb::ctxmenu::CLSID_CTXMENU;
 use imageedit_thumb::CLSID_THUMB_PROVIDER;
-use windows::core::{GUID, Interface, PCWSTR};
+use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Graphics::Gdi::{GetObjectW, BITMAP, HBITMAP, HGDIOBJ};
 use windows::Win32::System::Com::IClassFactory;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Shell::PropertiesSystem::IInitializeWithFile;
 use windows::Win32::UI::Shell::{
-    IExplorerCommand, IShellItemArray, IThumbnailProvider, WTS_ALPHATYPE, WTSAT_ARGB,
+    IExplorerCommand, IShellItemArray, IThumbnailProvider, WTSAT_ARGB, WTS_ALPHATYPE,
 };
 
 type DllGetClassObjectFn = unsafe extern "system" fn(
@@ -151,7 +151,10 @@ fn run_ctxmenu(dll_path: &Path) -> Result<Vec<String>, String> {
         let pw = cmd
             .GetTitle(None::<&IShellItemArray>)
             .map_err(|e| format!("GetTitle: {e}"))?;
-        lines.push(format!("root title: {}", pw.to_string().map_err(|e| e.to_string())?));
+        lines.push(format!(
+            "root title: {}",
+            pw.to_string().map_err(|e| e.to_string())?
+        ));
         windows::Win32::System::Com::CoTaskMemFree(Some(pw.as_ptr() as *const core::ffi::c_void));
 
         let state = cmd
@@ -159,7 +162,9 @@ fn run_ctxmenu(dll_path: &Path) -> Result<Vec<String>, String> {
             .map_err(|e| format!("GetState: {e}"))?;
         lines.push(format!("root state: {state} (0=ECS_ENABLED)"));
 
-        let e = cmd.EnumSubCommands().map_err(|e| format!("EnumSubCommands: {e}"))?;
+        let e = cmd
+            .EnumSubCommands()
+            .map_err(|e| format!("EnumSubCommands: {e}"))?;
         loop {
             let mut slot: [Option<IExplorerCommand>; 1] = [None];
             let _ = e.Next(&mut slot, None);
@@ -167,8 +172,13 @@ fn run_ctxmenu(dll_path: &Path) -> Result<Vec<String>, String> {
             let pw = sub
                 .GetTitle(None::<&IShellItemArray>)
                 .map_err(|e| format!("sub GetTitle: {e}"))?;
-            lines.push(format!("  sub: {}", pw.to_string().map_err(|e| e.to_string())?));
-            windows::Win32::System::Com::CoTaskMemFree(Some(pw.as_ptr() as *const core::ffi::c_void));
+            lines.push(format!(
+                "  sub: {}",
+                pw.to_string().map_err(|e| e.to_string())?
+            ));
+            windows::Win32::System::Com::CoTaskMemFree(Some(
+                pw.as_ptr() as *const core::ffi::c_void
+            ));
         }
         Ok(lines)
     }
@@ -215,7 +225,8 @@ fn run(dll_path: &Path, input: &Path, out_path: &Path) -> Result<(u32, u32), Str
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
-        let lib = LoadLibraryW(PCWSTR(dll_wide.as_ptr())).map_err(|e| format!("LoadLibraryW: {e}"))?;
+        let lib =
+            LoadLibraryW(PCWSTR(dll_wide.as_ptr())).map_err(|e| format!("LoadLibraryW: {e}"))?;
 
         let addr = GetProcAddress(lib, windows::core::s!("DllGetClassObject"))
             .ok_or("DllGetClassObject not found")?;
@@ -241,8 +252,9 @@ fn run(dll_path: &Path, input: &Path, out_path: &Path) -> Result<(u32, u32), Str
         init.Initialize(PCWSTR(file_wide.as_ptr()), 0)
             .map_err(|e| format!("Initialize: {e}"))?;
 
-        let provider: IThumbnailProvider =
-            init.cast().map_err(|e| format!("QI IThumbnailProvider: {e}"))?;
+        let provider: IThumbnailProvider = init
+            .cast()
+            .map_err(|e| format!("QI IThumbnailProvider: {e}"))?;
         let mut hbmp = HBITMAP::default();
         let mut fmt = WTS_ALPHATYPE::default();
         provider

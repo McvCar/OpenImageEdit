@@ -11,7 +11,11 @@ use super::*;
 /// at 1.0 (fit never zooms past 100%). At dpr = 1 this is exactly the old
 /// `viewport / canvas`, so 100%-scaling displays are unchanged.
 pub(in crate::bridge) fn fit_zoom(canvas: Size, viewport: Size, dpr: f64) -> f64 {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     if canvas.pixels() == 0 || viewport.pixels() == 0 {
         return 1.0;
     }
@@ -29,10 +33,16 @@ pub(in crate::bridge) fn fit_zoom(canvas: Size, viewport: Size, dpr: f64) -> f64
 /// the old bare `canvas × zoom`) is what keeps 100% from being 25% larger than
 /// Photos on a 125%-scaled display. At dpr = 1 this is unchanged.
 pub(in crate::bridge) fn display_size(canvas: Size, zoom: f64, dpr: f64) -> Size {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     Size::new(
-        ((canvas.width as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64) as u32,
-        ((canvas.height as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64) as u32,
+        ((canvas.width as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
+            as u32,
+        ((canvas.height as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
+            as u32,
     )
 }
 
@@ -63,7 +73,11 @@ pub(in crate::bridge) fn size_close(a: Size, b: Size) -> bool {
 ///  2. [`MAX_PREVIEW_EDGE`] (physical) bounds memory/composite cost for giant
 ///     canvases and high-DPI displays.
 pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -> Size {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     // Physical pixels the Image will be drawn at.
     let physical = Size::new(
         ((display.width as f64 * dpr).round() as u64).max(1) as u32,
@@ -95,12 +109,7 @@ pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -
 /// 旧的 `round(dx × disp_scale × dpr) / dpr`（相对位移取整）与这里的
 /// 「绝对位置 floor 差分」在分数缩放下不等价：69% 下 offset 96→97 时
 /// floor(96×.69)=floor(97×.69)=66（落定位移 0），round(1×.69)=1（动 1px）。
-pub(in crate::bridge) fn gpu_landing_shift(
-    cur: i32,
-    start: i32,
-    sx: f64,
-    disp_scale: f64,
-) -> f64 {
+pub(in crate::bridge) fn gpu_landing_shift(cur: i32, start: i32, sx: f64, disp_scale: f64) -> f64 {
     const EPS: f64 = 1e-6;
     let tex_shift = (cur as f64 * sx + EPS).floor() - (start as f64 * sx + EPS).floor();
     if sx > 0.0 {
@@ -412,8 +421,8 @@ mod selection_after_removal_tests {
 
     #[test]
     fn file_url_round_trips_fragment_and_special_chars() {
-        use std::path::Path;
         use crate::bridge::file_url;
+        use std::path::Path;
         // The regression: a `#` in a directory/file name must not terminate
         // the URL path (QML url treats `#` as the fragment separator).
         assert_eq!(
@@ -431,6 +440,9 @@ mod selection_after_removal_tests {
             "file:///D:/my%20art/ui%201.png"
         );
         // Plain ASCII stays readable.
-        assert_eq!(file_url(Path::new("D:/art/ui.png")), "file:///D:/art/ui.png");
+        assert_eq!(
+            file_url(Path::new("D:/art/ui.png")),
+            "file:///D:/art/ui.png"
+        );
     }
 }

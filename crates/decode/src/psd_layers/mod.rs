@@ -26,13 +26,13 @@ mod tests;
 mod validate;
 
 use adjustments::{
-    adjust_scope_mode, apply_adjustment, apply_content_adjustment, adjustment_scope,
+    adjust_scope_mode, adjustment_scope, apply_adjustment, apply_content_adjustment,
     scope_mode_name,
 };
 use group_styles::bake_group_style_layers;
 use groups::{ancestor_is_annotation_group, inherited_group_state};
-use masks::{channel_plane, decode_mask, mask_at, mask_probe, mask_probe_at};
 pub(crate) use masks::unpack_packbits;
+use masks::{channel_plane, decode_mask, mask_at, mask_probe, mask_probe_at};
 pub use rebake::{rebake_group_styles, RebakeHashes};
 use styles::bake_layer_styles;
 use validate::{check_header, validate_psd_layer_records};
@@ -137,7 +137,11 @@ impl ContentAlpha {
             for x in 0..w as i32 {
                 let a = content.at(offset.0 + x, offset.1 + y);
                 let c = effect_coverage[(y as usize) * (w as usize) + x as usize] as f32 / 255.0;
-                plane.push((a * (1.0 - c.clamp(0.0, 1.0)) * 255.0).round().clamp(0.0, 255.0) as u8);
+                plane.push(
+                    (a * (1.0 - c.clamp(0.0, 1.0)) * 255.0)
+                        .round()
+                        .clamp(0.0, 255.0) as u8,
+                );
             }
         }
         ContentAlpha {
@@ -290,8 +294,7 @@ where
     let mut progress = progress;
     let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let t_parse = std::time::Instant::now();
-        let psd = psd::Psd::from_bytes(bytes)
-            .map_err(|e| format!("PSD 分层解析失败：{e:?}"))?;
+        let psd = psd::Psd::from_bytes(bytes).map_err(|e| format!("PSD 分层解析失败：{e:?}"))?;
         let parse_ms = t_parse.elapsed().as_millis();
         let set = build_layers(&psd, (width, height), &mut progress)?;
         if std::env::var_os("IMAGEEDIT_PSD_PROFILE").is_some() {
@@ -308,12 +311,8 @@ where
             set.degraded.splice(0..0, file_notes);
             dedup(&mut set.degraded);
             // 字节级补丁保存只对「8bit RGB 且未降采样」的稿子成立。
-            set.patch = crate::psd_patch::parse(bytes).filter(|p| {
-                p.depth == 8
-                    && p.mode == 3
-                    && p.width == width
-                    && p.height == height
-            });
+            set.patch = crate::psd_patch::parse(bytes)
+                .filter(|p| p.depth == 8 && p.mode == 3 && p.width == width && p.height == height);
             if let Some(info) = set.patch.as_ref() {
                 remap_record_indices(&mut set.layers, info);
             }
@@ -469,7 +468,10 @@ fn build_layers<F: FnMut(usize, usize)>(
         // ---- degradation contract (§7) ---------------------------------
         let blend = map_blend_mode(layer.blend_mode());
         if blend.is_none() {
-            notes.push(format!("混合模式 {:?} 不支持，已按正常处理", layer.blend_mode()));
+            notes.push(format!(
+                "混合模式 {:?} 不支持，已按正常处理",
+                layer.blend_mode()
+            ));
         }
         let blend = blend.unwrap_or_default();
         // 混合颜色带（`lclr` 口径位 + 每组 4 字节的范围表）。全默认时丢掉，
@@ -933,9 +935,7 @@ fn build_layers<F: FnMut(usize, usize)>(
         degraded.push("组已隐藏，其子层已跟随隐藏".into());
     }
     if baked_adjustments > 0 {
-        degraded.push(format!(
-            "{baked_adjustments} 个调整图层已烘焙进下方图层"
-        ));
+        degraded.push(format!("{baked_adjustments} 个调整图层已烘焙进下方图层"));
     }
     if styled_layers > 0 {
         degraded.push(format!(

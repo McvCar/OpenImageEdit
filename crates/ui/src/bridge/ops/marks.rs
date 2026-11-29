@@ -54,10 +54,7 @@ impl qobject::Bridge {
         // publishes marks_json.
         let count = {
             let guard = self.session.borrow();
-            guard
-                .as_ref()
-                .map(|s| s.doc.mark_count())
-                .unwrap_or(0)
+            guard.as_ref().map(|s| s.doc.mark_count()).unwrap_or(0)
         } as i32;
         self.as_mut().set_selected_mark(count - 1);
         self.as_mut().refresh_preview();
@@ -110,10 +107,7 @@ impl qobject::Bridge {
         }
         let count = {
             let guard = self.session.borrow();
-            guard
-                .as_ref()
-                .map(|s| s.doc.mark_count())
-                .unwrap_or(0)
+            guard.as_ref().map(|s| s.doc.mark_count()).unwrap_or(0)
         } as i32;
         self.as_mut().set_selected_mark(count - 1);
         self.as_mut().refresh_preview();
@@ -162,14 +156,7 @@ impl qobject::Bridge {
         self.select_newest_mark();
     }
 
-    pub fn add_mosaic_rect(
-        self: Pin<&mut Self>,
-        x0: f64,
-        y0: f64,
-        x1: f64,
-        y1: f64,
-        cell: i32,
-    ) {
+    pub fn add_mosaic_rect(self: Pin<&mut Self>, x0: f64, y0: f64, x1: f64, y1: f64, cell: i32) {
         let (x0, x1) = (x0.min(x1), x0.max(x1));
         let (y0, y1) = (y0.min(y1), y0.max(y1));
         if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
@@ -319,9 +306,7 @@ impl qobject::Bridge {
         {
             let mut guard = self.session.borrow_mut();
             if let Some(session) = guard.as_mut() {
-                let idx = if index >= 0
-                    && (index as usize) < session.doc.mark_count()
-                {
+                let idx = if index >= 0 && (index as usize) < session.doc.mark_count() {
                     index
                 } else {
                     -1
@@ -356,8 +341,7 @@ impl qobject::Bridge {
         let mut to = mark.clone();
         to.text = text;
         // Re-measure the rect so handles keep wrapping the new text.
-        let (tw, th) =
-            editcore::measure_text(&to.text, &to.font, to.font_size, to.bold, to.italic);
+        let (tw, th) = editcore::measure_text(&to.text, &to.font, to.font_size, to.bold, to.italic);
         to.rect = (mark.rect.0, mark.rect.1, mark.rect.0 + tw, mark.rect.1 + th);
         session.dirty = true;
         let _ = session.doc.execute(editcore::EditOp::UpdateMark {
@@ -393,7 +377,9 @@ impl qobject::Bridge {
             }
             None => {
                 if std::env::var("IMAGEEDIT_MARK_TRACE").is_ok() {
-                    println!("{{\"phase\":\"ui\",\"event\":\"mark-drag-begin-skip\",\"index\":{index}}}");
+                    println!(
+                        "{{\"phase\":\"ui\",\"event\":\"mark-drag-begin-skip\",\"index\":{index}}}"
+                    );
                 }
                 self.as_mut().set_selected_mark(-1)
             }
@@ -435,7 +421,9 @@ impl qobject::Bridge {
     pub fn mark_drag_end(mut self: Pin<&mut Self>, commit: bool) {
         let Some((index, from)) = self.mark_drag.borrow_mut().take() else {
             if std::env::var("IMAGEEDIT_MARK_TRACE").is_ok() {
-                println!("{{\"phase\":\"ui\",\"event\":\"mark-drag-end-skip\",\"why\":\"no-session\"}}");
+                println!(
+                    "{{\"phase\":\"ui\",\"event\":\"mark-drag-end-skip\",\"why\":\"no-session\"}}"
+                );
             }
             return;
         };
@@ -457,7 +445,9 @@ impl qobject::Bridge {
         session.dirty = true;
         let trace = std::env::var("IMAGEEDIT_MARK_TRACE").is_ok();
         let from_rect = from.rect;
-        let _ = session.doc.execute(editcore::EditOp::UpdateMark { index, from, to });
+        let _ = session
+            .doc
+            .execute(editcore::EditOp::UpdateMark { index, from, to });
         if trace {
             println!(
                 "{{\"phase\":\"ui\",\"event\":\"mark-drag-end\",\"index\":{index},\"from\":[{},{},{},{}],\"now\":{:?}}}",

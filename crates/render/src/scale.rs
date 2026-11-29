@@ -176,21 +176,31 @@ fn bleed_alpha(image: &RgbaImage) -> RgbaImage {
             let mut cand = (INF, 0u8, 0u8, 0u8);
             if x > 0 {
                 let n = best[idx(x - 1, y)];
-                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if n.0 != INF && n.0 + 1 < cand.0 {
+                    cand = (n.0 + 1, n.1, n.2, n.3);
+                }
             }
             if y > 0 {
                 let n = best[idx(x, y - 1)];
-                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if n.0 != INF && n.0 + 1 < cand.0 {
+                    cand = (n.0 + 1, n.1, n.2, n.3);
+                }
                 if x > 0 {
                     let n = best[idx(x - 1, y - 1)];
-                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                    if n.0 != INF && n.0 + 2 < cand.0 {
+                        cand = (n.0 + 2, n.1, n.2, n.3);
+                    }
                 }
                 if x + 1 < w {
                     let n = best[idx(x + 1, y - 1)];
-                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                    if n.0 != INF && n.0 + 2 < cand.0 {
+                        cand = (n.0 + 2, n.1, n.2, n.3);
+                    }
                 }
             }
-            if cand.0 < best[i].0 { best[i] = cand; }
+            if cand.0 < best[i].0 {
+                best[i] = cand;
+            }
         }
     }
     // 后向扫描：来自下/右/左下/右下，补齐前向看不到的方向。
@@ -200,21 +210,31 @@ fn bleed_alpha(image: &RgbaImage) -> RgbaImage {
             let mut cand = best[i];
             if x + 1 < w {
                 let n = best[idx(x + 1, y)];
-                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if n.0 != INF && n.0 + 1 < cand.0 {
+                    cand = (n.0 + 1, n.1, n.2, n.3);
+                }
             }
             if y + 1 < h {
                 let n = best[idx(x, y + 1)];
-                if n.0 != INF && n.0 + 1 < cand.0 { cand = (n.0 + 1, n.1, n.2, n.3); }
+                if n.0 != INF && n.0 + 1 < cand.0 {
+                    cand = (n.0 + 1, n.1, n.2, n.3);
+                }
                 if x > 0 {
                     let n = best[idx(x - 1, y + 1)];
-                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                    if n.0 != INF && n.0 + 2 < cand.0 {
+                        cand = (n.0 + 2, n.1, n.2, n.3);
+                    }
                 }
                 if x + 1 < w {
                     let n = best[idx(x + 1, y + 1)];
-                    if n.0 != INF && n.0 + 2 < cand.0 { cand = (n.0 + 2, n.1, n.2, n.3); }
+                    if n.0 != INF && n.0 + 2 < cand.0 {
+                        cand = (n.0 + 2, n.1, n.2, n.3);
+                    }
                 }
             }
-            if cand.0 < best[i].0 { best[i] = cand; }
+            if cand.0 < best[i].0 {
+                best[i] = cand;
+            }
         }
     }
     for (i, px) in out.pixels_mut().enumerate() {

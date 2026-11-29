@@ -3,7 +3,8 @@ use super::super::*;
 
 impl qobject::Bridge {
     pub fn rotate_cw(mut self: Pin<&mut Self>) {
-        self.as_mut().apply_transform(Transform::Rotate90Cw, "rotate-cw");
+        self.as_mut()
+            .apply_transform(Transform::Rotate90Cw, "rotate-cw");
     }
 
     pub fn rotate_ccw(mut self: Pin<&mut Self>) {
@@ -77,11 +78,7 @@ impl qobject::Bridge {
 
     pub fn crop_to(mut self: Pin<&mut Self>, x: i32, y: i32, w: i32, h: i32) {
         let viewport = *self.viewport.borrow();
-        let canvas = self
-            .session
-            .borrow()
-            .as_ref()
-            .map(|s| s.doc.canvas);
+        let canvas = self.session.borrow().as_ref().map(|s| s.doc.canvas);
         let canvas = match canvas {
             None => return,
             Some(c) => c,
@@ -95,13 +92,11 @@ impl qobject::Bridge {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
                 None => Ok(false),
-                Some(session) => {
-                    session
-                        .doc
-                        .crop(rect)
-                        .map(|_| true)
-                        .map_err(|e| e.to_string())
-                }
+                Some(session) => session
+                    .doc
+                    .crop(rect)
+                    .map(|_| true)
+                    .map_err(|e| e.to_string()),
             }
         };
         match result {
@@ -121,14 +116,10 @@ impl qobject::Bridge {
                 self.touch_selection();
                 self.as_mut().publish_selection();
                 self.as_mut().refresh_preview();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"cropped\",\"rect\":\"{x},{y},{w},{h}\"}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"cropped\",\"rect\":\"{x},{y},{w},{h}\"}}");
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -146,7 +137,7 @@ impl qobject::Bridge {
                 Some(session) => {
                     let size = Size::new(width as u32, height as u32);
                     let old = session.doc.canvas;
-session
+                    session
                         .doc
                         .resize(size)
                         .map(move |_| {
@@ -176,9 +167,7 @@ session
                 self.as_mut().refresh_preview();
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -226,9 +215,7 @@ session
                 self.as_mut().refresh_preview();
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 
@@ -240,11 +227,10 @@ session
                 None => Ok(false),
                 Some(session) => {
                     let base = session.doc.base_image().dimensions();
-                    let is_full =
-                        session.doc.view.x == 0
-                            && session.doc.view.y == 0
-                            && session.doc.view.width == base.0
-                            && session.doc.view.height == base.1;
+                    let is_full = session.doc.view.x == 0
+                        && session.doc.view.y == 0
+                        && session.doc.view.width == base.0
+                        && session.doc.view.height == base.1;
                     if is_full {
                         Ok(false)
                     } else {
@@ -273,8 +259,7 @@ session
                 self.touch_selection();
                 self.as_mut().publish_selection();
                 self.as_mut().refresh_preview();
-                self.as_mut()
-                    .set_status(QString::from("crop reset"));
+                self.as_mut().set_status(QString::from("crop reset"));
             }
             Ok(false) => {}
             Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
@@ -319,13 +304,9 @@ session
                 self.touch_selection();
                 self.as_mut().publish_selection();
                 self.as_mut().refresh_preview();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"layer-extracted\",\"index\":{ix}}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"layer-extracted\",\"index\":{ix}}}");
             }
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
     }
 }

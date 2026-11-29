@@ -2231,7 +2231,7 @@ impl qobject::Bridge {
                 },
             }
         }
-println!(
+        println!(
                 "{{\"phase\":\"ui\",\"event\":\"script-done\",\"width\":{},\"height\":{},\"display\":\"{}x{}\",\"zoom\":{},\"undo\":{},\"redo\":{},\"layers\":{},\"selected_layer\":{},\"status\":\"{}\"}}",
                 self.image_width(),
                 self.image_height(),

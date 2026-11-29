@@ -12,7 +12,13 @@ impl super::PreviewComposer {
     /// 正常状态（背景未被移动）时走「按 `view` 裁剪 + 重采样」的快路径，避免
     /// 50MP 背景每帧整幅拷贝；被解锁拖走 / 缩放过时退回普通图层路径
     /// （`scaled_layer` + `blend_layer`），几何才是对的。
-    pub(crate) fn base_buffer(&mut self, doc: &Document, target: Size, sx: f64, sy: f64) -> RgbaImage {
+    pub(crate) fn base_buffer(
+        &mut self,
+        doc: &Document,
+        target: Size,
+        sx: f64,
+        sy: f64,
+    ) -> RgbaImage {
         let bg = &doc.layers[0];
         if !bg.visible || bg.opacity <= 0.0 {
             return RgbaImage::new(target.width, target.height);
@@ -27,24 +33,12 @@ impl super::PreviewComposer {
             let mut out = RgbaImage::new(target.width, target.height);
             let (ox, oy, nw, nh) =
                 Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
-            let content =
-                Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
+            let content = Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
             let src = self.scaled_layer(0, &r.image, nw, nh, content, sx, sy);
             let mask = self.masked_layer(0, bg, nw, nh);
             let mask_ref = mask.as_deref().map(|m| (&m[..], nw));
             Self::blend_layer(
-                &mut out,
-                target,
-                &src,
-                ox,
-                oy,
-                bg.opacity,
-                bg.blend,
-                None,
-                mask_ref,
-                None,
-                nw,
-                nh,
+                &mut out, target, &src, ox, oy, bg.opacity, bg.blend, None, mask_ref, None, nw, nh,
             );
             return out;
         }
@@ -73,8 +67,20 @@ impl super::PreviewComposer {
             return img;
         }
         let mut out = RgbaImage::new(img.width(), img.height());
-        Self::blend_layer(&mut out, target, &img, 0, 0, bg.opacity, bg.blend, None, None, None,
-                          img.width(), img.height());
+        Self::blend_layer(
+            &mut out,
+            target,
+            &img,
+            0,
+            0,
+            bg.opacity,
+            bg.blend,
+            None,
+            None,
+            None,
+            img.width(),
+            img.height(),
+        );
         out
     }
 
@@ -109,10 +115,7 @@ impl super::PreviewComposer {
                     if layer.visible && layer.opacity > 0.0 {
                         Some(self.clip_coverage(li, layer, target, sx, sy))
                     } else {
-                        Some(vec![
-                            0u8;
-                            target.width as usize * target.height as usize
-                        ])
+                        Some(vec![0u8; target.width as usize * target.height as usize])
                     }
                 } else {
                     None
@@ -225,7 +228,12 @@ impl super::PreviewComposer {
     /// 洞被完全盖住。两个相邻图层宁可重叠 <1 像素，也不该留缝。
     ///
     /// 1:1 与整数倍缩放下两端本来就落在整数上，行为完全不变。
-    pub(crate) fn preview_dst(offset: (i32, i32), size: (u32, u32), sx: f64, sy: f64) -> (i32, i32, u32, u32) {
+    pub(crate) fn preview_dst(
+        offset: (i32, i32),
+        size: (u32, u32),
+        sx: f64,
+        sy: f64,
+    ) -> (i32, i32, u32, u32) {
         // 覆盖框用「起点 floor、终点 ceil」向外取整 —— 盖住背景被挖洞后
         // 降采样留下的分数 alpha 边缘（见 `pasted_layer_seals_erased_hole`）。
         // ★但这个框只用来定**混合落点/盖洞范围**，绝不能拿它当 resize 目标
@@ -444,8 +452,7 @@ impl super::PreviewComposer {
                 continue;
             }
             let srow = &src_buf[ly as usize * src_stride..(ly as usize + 1) * src_stride];
-            let orow =
-                &mut out_buf[ty as usize * out_stride..(ty as usize + 1) * out_stride];
+            let orow = &mut out_buf[ty as usize * out_stride..(ty as usize + 1) * out_stride];
             for tx in x0..x1 {
                 let lx = tx as i64 - ox as i64;
                 let so = lx as usize * 4;
@@ -475,18 +482,8 @@ impl super::PreviewComposer {
                     }
                     orow[oo + 3] = ((sa + orow[oo + 3] as f32 / 255.0 * inv) * 255.0).round() as u8;
                 } else {
-                    let mut dst = [
-                        orow[oo],
-                        orow[oo + 1],
-                        orow[oo + 2],
-                        orow[oo + 3],
-                    ];
-                    let mut px = [
-                        srow[so],
-                        srow[so + 1],
-                        srow[so + 2],
-                        srow[so + 3],
-                    ];
+                    let mut dst = [orow[oo], orow[oo + 1], orow[oo + 2], orow[oo + 3]];
+                    let mut px = [srow[so], srow[so + 1], srow[so + 2], srow[so + 3]];
                     if let Some((m, mw)) = mask {
                         let mcov = m[mly * mw as usize + mlx] as u32;
                         px[3] = ((px[3] as u32 * mcov + 127) / 255) as u8;
@@ -496,9 +493,7 @@ impl super::PreviewComposer {
                         px[3] = ((px[3] as u32 * cov + 127) / 255) as u8;
                     }
                     let px_mode = match style {
-                        Some((s, smode)) if s[mly * logic_w as usize + mlx] != 0 => {
-                            smode
-                        }
+                        Some((s, smode)) if s[mly * logic_w as usize + mlx] != 0 => smode,
                         _ => mode,
                     };
                     // 溶解：按目标像素坐标抖动成 0/1，再走 Normal；1:1 预览下
@@ -535,8 +530,9 @@ impl super::PreviewComposer {
         logic_h: u32,
     ) {
         let mut raw = std::mem::take(out).into_raw();
-        Self::blend(&mut raw, target, src, ox, oy, opacity, mode, clip, mask, style,
-                    logic_w, logic_h);
+        Self::blend(
+            &mut raw, target, src, ox, oy, opacity, mode, clip, mask, style, logic_w, logic_h,
+        );
         *out = RgbaImage::from_raw(target.width, target.height, raw)
             .expect("preview buffer size preserved");
     }
@@ -631,14 +627,8 @@ impl super::PreviewComposer {
                 return Some(cov);
             }
         }
-        let cov = Self::mask_cov_for_rect(
-            mask,
-            r.offset,
-            r.image.width(),
-            r.image.height(),
-            nw,
-            nh,
-        );
+        let cov =
+            Self::mask_cov_for_rect(mask, r.offset, r.image.width(), r.image.height(), nw, nh);
         if cov.iter().all(|&c| c == 255) {
             if li < self.masks.len() {
                 self.masks[li] = None;
@@ -683,8 +673,7 @@ impl super::PreviewComposer {
             LayerContent::Raster(r) => {
                 let (ox, oy, nw, nh) =
                     Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
-                let content =
-                    Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
+                let content = Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
                 let src = self.scaled_layer(li, &r.image, nw, nh, content, sx, sy);
                 let mcov = self.masked_layer(li, layer, nw, nh);
                 (src, ox, oy, mcov)
@@ -704,12 +693,7 @@ impl super::PreviewComposer {
                         nh,
                     ))
                 });
-                (
-                    Arc::new(resize_to(&plane, Size::new(nw, nh))),
-                    ox,
-                    oy,
-                    mcov,
-                )
+                (Arc::new(resize_to(&plane, Size::new(nw, nh))), ox, oy, mcov)
             }
         };
         let mw = src.width();
@@ -816,13 +800,7 @@ impl super::PreviewComposer {
         let scaled = resize_to(&plane, Size::new(nw, nh));
         let cov = Arc::new(scaled.pixels().map(|p| p.0[3]).collect::<Vec<u8>>());
         if li < self.clip_shapes.len() {
-            self.clip_shapes[li] = Some((
-                shape.offset.0,
-                shape.offset.1,
-                nw,
-                nh,
-                cov.clone(),
-            ));
+            self.clip_shapes[li] = Some((shape.offset.0, shape.offset.1, nw, nh, cov.clone()));
         }
         cov
     }

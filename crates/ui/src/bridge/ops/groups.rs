@@ -112,15 +112,12 @@ impl qobject::Bridge {
         };
         match result {
             Ok(0) => {
-                self.as_mut()
-                    .group_hint("当前选中的图层不属于任何分组");
+                self.as_mut().group_hint("当前选中的图层不属于任何分组");
                 false
             }
             Ok(n) => {
                 self.as_mut().refresh_layers_only();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"group-remove\",\"count\":{n}}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"group-remove\",\"count\":{n}}}");
                 true
             }
             Err(message) => {
@@ -145,9 +142,7 @@ impl qobject::Bridge {
         match result {
             Ok(()) => {
                 self.as_mut().refresh_layers_only();
-                println!(
-                    "{{\"phase\":\"ui\",\"event\":\"group-remove\",\"id\":{group_id}}}"
-                );
+                println!("{{\"phase\":\"ui\",\"event\":\"group-remove\",\"id\":{group_id}}}");
                 true
             }
             Err(e) => {
@@ -249,7 +244,11 @@ impl qobject::Bridge {
             self.as_mut().group_hint("目标分组无效");
             return;
         }
-        let target = if group_id == 0 { None } else { Some(group_id as u32) };
+        let target = if group_id == 0 {
+            None
+        } else {
+            Some(group_id as u32)
+        };
         let (result, needs_preview) = {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
@@ -278,9 +277,8 @@ impl qobject::Bridge {
                         .get(idx)
                         .map(|l| l.visible)
                         .unwrap_or(false);
-                    let needs_preview = visible_before != visible_after
-                        || src_flags.effects
-                        || dst_flags.effects;
+                    let needs_preview =
+                        visible_before != visible_after || src_flags.effects || dst_flags.effects;
                     (result, needs_preview)
                 }
             }
@@ -333,9 +331,10 @@ impl qobject::Bridge {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
                 None => false,
-                Some(session) => {
-                    !session.doc.expand_layer_ancestors(index as usize).is_empty()
-                }
+                Some(session) => !session
+                    .doc
+                    .expand_layer_ancestors(index as usize)
+                    .is_empty(),
             }
         };
         if expanded {
@@ -364,9 +363,7 @@ impl qobject::Bridge {
             return;
         }
         self.as_mut().refresh_layers_only();
-        println!(
-            "{{\"phase\":\"ui\",\"event\":\"group-rename\",\"id\":{group_id}}}"
-        );
+        println!("{{\"phase\":\"ui\",\"event\":\"group-rename\",\"id\":{group_id}}}");
     }
 
     /// 整组显隐：改成员 visible，会重建预览（画面确实变了）。
@@ -427,8 +424,7 @@ impl qobject::Bridge {
     /// 组环境（隔离 / 不透明度 / 隐藏）任何一侧都可能改变合成，统一
     /// refresh_preview 兜住，不做「轻量刷新」判断。
     pub fn move_group_to_group(mut self: Pin<&mut Self>, group_id: i32, target_id: i32) {
-        if !self.group_edit_allowed() || group_id <= 0 || target_id < 0 || group_id == target_id
-        {
+        if !self.group_edit_allowed() || group_id <= 0 || target_id < 0 || group_id == target_id {
             return;
         }
         let target = if target_id == 0 {
@@ -490,24 +486,22 @@ impl qobject::Bridge {
     /// 里拆 `move_layer_to_group` + `reorder_layer` 两次调用：归组同步
     /// 触发 layers_json 重建、销毁拖拽 delegate，第二步永远不执行
     /// （用户报的「换分组固定在目标分组最上面」）。`to_z < 0` = 只归组。
-    pub fn move_layer_to_group_at(
-        mut self: Pin<&mut Self>,
-        index: i32,
-        group_id: i32,
-        to_z: i32,
-    ) {
+    pub fn move_layer_to_group_at(mut self: Pin<&mut Self>, index: i32, group_id: i32, to_z: i32) {
         if !self.group_edit_allowed() || index < 0 || group_id < 0 {
             return;
         }
-        let target = if group_id == 0 { None } else { Some(group_id as u32) };
+        let target = if group_id == 0 {
+            None
+        } else {
+            Some(group_id as u32)
+        };
         let (result, needs_preview) = {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {
                 None => (Err("no document".to_string()), false),
                 Some(session) => {
                     let idx = index as usize;
-                    let src_flags =
-                        session.doc.group_state_flags(session.doc.group_of(idx));
+                    let src_flags = session.doc.group_state_flags(session.doc.group_of(idx));
                     let dst_flags = session.doc.group_state_flags(target);
                     let visible_before = session
                         .doc
@@ -570,7 +564,11 @@ impl qobject::Bridge {
         if !want_regroup && !want_z {
             return;
         }
-        let target = if target_id == 0 { None } else { Some(target_id as u32) };
+        let target = if target_id == 0 {
+            None
+        } else {
+            Some(target_id as u32)
+        };
         let result = {
             let mut guard = self.session.borrow_mut();
             match guard.as_mut() {

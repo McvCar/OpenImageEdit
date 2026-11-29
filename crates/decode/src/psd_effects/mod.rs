@@ -61,6 +61,7 @@ mod paint;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use gradient::gradient_t;
 use ops::{blur_margin, dist_inside, dist_outside, distance_to};
 use paint::{
     alpha_bounds, draw_bevel, draw_color_overlay, draw_drop_shadow, draw_gradient_overlay,
@@ -68,7 +69,6 @@ use paint::{
     offset_vector, trace_label, FX_BEHIND, FX_COVER, FX_FRONT, FX_IS_BEHIND,
 };
 pub use paint::{behind_blend, ring_coverage, set_trace_label};
-pub(crate) use gradient::gradient_t;
 
 /// Result of baking: a possibly larger bitmap plus where it now sits.
 pub struct Baked {
@@ -317,25 +317,53 @@ pub fn bake_with_alpha(
     // Overlays and the gradient stroke are laid out over the *layer's* bounds (a
     // style with `Algn` covers the layer rect, not the ink), so that is the frame
     // they run across.
-    let bounds_layer = [ox as f32, oy as f32, (ox + iw as i64 - 1) as f32, (oy + ih as i64 - 1) as f32];
+    let bounds_layer = [
+        ox as f32,
+        oy as f32,
+        (ox + iw as i64 - 1) as f32,
+        (oy + ih as i64 - 1) as f32,
+    ];
     let bounds = if legacy("bounds") {
         alpha_bounds(&alpha, w, h)
     } else {
         bounds_layer
     };
     // Distance fields, one per side, built only for what actually needs them.
-    let strokes: Vec<&&LayerEffect> = active.iter().filter(|e| e.kind == EffectKind::Stroke).collect();
-    let need_in = strokes.iter().any(|e| e.stroke_position != StrokePosition::Outside);
-    let need_out = strokes.iter().any(|e| e.stroke_position != StrokePosition::Inside);
+    let strokes: Vec<&&LayerEffect> = active
+        .iter()
+        .filter(|e| e.kind == EffectKind::Stroke)
+        .collect();
+    let need_in = strokes
+        .iter()
+        .any(|e| e.stroke_position != StrokePosition::Outside);
+    let need_out = strokes
+        .iter()
+        .any(|e| e.stroke_position != StrokePosition::Inside);
     let (dist_in, dist_out) = if legacy("dist") {
         let inside: Vec<bool> = alpha.iter().map(|a| *a >= 0.5).collect();
         let outside: Vec<bool> = inside.iter().map(|b| !b).collect();
-        let din = if need_in { distance_to(&outside, w, h) } else { Vec::new() };
-        let dout = if need_out { distance_to(&inside, w, h) } else { Vec::new() };
+        let din = if need_in {
+            distance_to(&outside, w, h)
+        } else {
+            Vec::new()
+        };
+        let dout = if need_out {
+            distance_to(&inside, w, h)
+        } else {
+            Vec::new()
+        };
         (din, dout)
     } else {
-        let din = if need_in { dist_inside(&alpha, w, h) } else { Vec::new() };
-        let dout = if need_out { dist_outside(&alpha, w, h) } else { Vec::new() };
+        let din = if need_in {
+            dist_inside(&alpha, w, h)
+        } else {
+            Vec::new()
+        };
+        let dout = if need_out {
+            dist_outside(&alpha, w, h)
+        } else {
+            Vec::new()
+        };
         (din, dout)
     };
 
@@ -359,17 +387,7 @@ pub fn bake_with_alpha(
                 draw_gradient_overlay(&mut out, w, h, &alpha, bounds, e, None)
             }
             EffectKind::PatternOverlay => {
-                if !draw_pattern_overlay(
-                    &mut out,
-                    w,
-                    h,
-                    &alpha,
-                    offset,
-                    ox,
-                    oy,
-                    e,
-                    patterns,
-                ) {
+                if !draw_pattern_overlay(&mut out, w, h, &alpha, offset, ox, oy, e, patterns) {
                     notes.push("图层样式「图案叠加」缺少图案像素".into());
                 }
             }
@@ -390,9 +408,10 @@ pub fn bake_with_alpha(
 
     let new_offset = (offset.0 - pad.left, offset.1 - pad.top);
     if let Ok(v) = std::env::var("IMAGEEDIT_FX_TRACE") {
-        if let Some((tx, ty)) = v.split_once(',').and_then(|(a, b)| {
-            Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))
-        }) {
+        if let Some((tx, ty)) = v
+            .split_once(',')
+            .and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?)))
+        {
             if tx < w && ty < h {
                 eprintln!(
                     "fx-result   [{}] ({tx},{ty}) = {:?}  offset {new_offset:?} pad {:?}",
@@ -409,7 +428,9 @@ pub fn bake_with_alpha(
         .into_iter()
         .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         .collect();
-    let behind_raw = FX_BEHIND.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    let behind_raw = FX_BEHIND
+        .with(|c| c.borrow_mut().take())
+        .unwrap_or_default();
     let front = FX_FRONT.with(|c| c.borrow_mut().take()).unwrap_or_default();
     let behind_coverage: Vec<u8> = behind_raw
         .iter()
@@ -561,7 +582,10 @@ pub fn bake_group_effects(
     let mut big = vec![0.0f32; (w * h) as usize];
     for y in 0..ih {
         for x in 0..iw {
-            let (tx, ty) = ((x as i64 + pad.left as i64) as u32, (y as i64 + pad.top as i64) as u32);
+            let (tx, ty) = (
+                (x as i64 + pad.left as i64) as u32,
+                (y as i64 + pad.top as i64) as u32,
+            );
             big[(ty * w + tx) as usize] = alpha[(y * iw + x) as usize];
         }
     }
@@ -604,12 +628,27 @@ pub fn bake_group_effects(
             _ => {}
         }
     }
-    let strokes: Vec<&&LayerEffect> = active.iter().filter(|e| e.kind == EffectKind::Stroke).collect();
+    let strokes: Vec<&&LayerEffect> = active
+        .iter()
+        .filter(|e| e.kind == EffectKind::Stroke)
+        .collect();
     if !strokes.is_empty() {
-        let need_in = strokes.iter().any(|e| e.stroke_position != StrokePosition::Outside);
-        let need_out = strokes.iter().any(|e| e.stroke_position != StrokePosition::Inside);
-        let din = if need_in { dist_inside(&big, w, h) } else { Vec::new() };
-        let dout = if need_out { dist_outside(&big, w, h) } else { Vec::new() };
+        let need_in = strokes
+            .iter()
+            .any(|e| e.stroke_position != StrokePosition::Outside);
+        let need_out = strokes
+            .iter()
+            .any(|e| e.stroke_position != StrokePosition::Inside);
+        let din = if need_in {
+            dist_inside(&big, w, h)
+        } else {
+            Vec::new()
+        };
+        let dout = if need_out {
+            dist_outside(&big, w, h)
+        } else {
+            Vec::new()
+        };
         // A group stroke's gradient (if any) runs across the group's ink, not
         // its bounding rectangle of member layers.
         for e in &strokes {

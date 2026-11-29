@@ -5,7 +5,8 @@ pub(super) fn check_header(
     bytes: &[u8],
     options: DecodeOptions,
 ) -> Result<(u32, u32, u16, u16), DecodeError> {
-    let (width, height, depth, mode) = crate::psd_header(bytes).ok_or(DecodeError::UnsupportedFormat)?;
+    let (width, height, depth, mode) =
+        crate::psd_header(bytes).ok_or(DecodeError::UnsupportedFormat)?;
     let channels = bytes
         .get(12..14)
         .map(|s| u16::from_be_bytes([s[0], s[1]]))
@@ -90,7 +91,8 @@ pub(super) fn validate_psd_layer_records(bytes: &[u8]) -> Result<Vec<String>, De
     if info_start + 2 > info_end {
         return Err(err());
     }
-    let count = i16::from_be_bytes([bytes[info_start], bytes[info_start + 1]]).unsigned_abs() as usize;
+    let count =
+        i16::from_be_bytes([bytes[info_start], bytes[info_start + 1]]).unsigned_abs() as usize;
     if count > 4096 {
         return Err(DecodeError::Psd("图层数量异常".into()));
     }

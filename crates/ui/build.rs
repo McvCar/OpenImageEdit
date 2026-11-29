@@ -61,20 +61,20 @@ fn main() {
                 "qml/widgets/WindowEdges.qml",
             ]),
     )
-        .qt_module("Quick")
-        .qt_module("Qml")
-        // 纯 JS 模块（阶段 4）：不是 QML 组件，走 qrc 资源。EditorContent 用
-        // 相对路径 import "../js/*.js"，自动前缀 /qt/qml/com/imageedit 后解析到
-        // qml/js/ 下。
-        .qrc_resources([
-            "qml/js/geometry.js",
-            "qml/js/layers.js",
-            "qml/js/marks.js",
-            "qml/js/adjust.js",
-            "qml/js/picker.js",
-        ])
-        .files(["src/bridge/mod.rs"])
-        .build();
+    .qt_module("Quick")
+    .qt_module("Qml")
+    // 纯 JS 模块（阶段 4）：不是 QML 组件，走 qrc 资源。EditorContent 用
+    // 相对路径 import "../js/*.js"，自动前缀 /qt/qml/com/imageedit 后解析到
+    // qml/js/ 下。
+    .qrc_resources([
+        "qml/js/geometry.js",
+        "qml/js/layers.js",
+        "qml/js/marks.js",
+        "qml/js/adjust.js",
+        "qml/js/picker.js",
+    ])
+    .files(["src/bridge/mod.rs"])
+    .build();
 
     // Embed the application icon (and version info) into the Windows exe so
     // Explorer / taskbar / shortcuts display it. The .ico is a checked-in

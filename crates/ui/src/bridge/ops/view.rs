@@ -23,7 +23,11 @@ fn dpr_log(line: &str) {
 
 impl qobject::Bridge {
     pub fn set_dpr(mut self: Pin<&mut Self>, ratio: f64) {
-        let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { 1.0 };
+        let ratio = if ratio.is_finite() && ratio > 0.0 {
+            ratio
+        } else {
+            1.0
+        };
         dpr_log(&format!(
             "set_dpr ratio={} dpr-before={:.3} pid={}",
             ratio,

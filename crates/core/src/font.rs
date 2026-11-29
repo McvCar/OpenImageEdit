@@ -21,12 +21,18 @@ pub const FONTS: &[FontDef] = &[
     FontDef {
         id: "msyh",
         name: "微软雅黑",
-        paths: &["C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\msyh.ttf"],
+        paths: &[
+            "C:\\Windows\\Fonts\\msyh.ttc",
+            "C:\\Windows\\Fonts\\msyh.ttf",
+        ],
     },
     FontDef {
         id: "simsun",
         name: "宋体",
-        paths: &["C:\\Windows\\Fonts\\simsun.ttc", "C:\\Windows\\Fonts\\simsun.ttf"],
+        paths: &[
+            "C:\\Windows\\Fonts\\simsun.ttc",
+            "C:\\Windows\\Fonts\\simsun.ttf",
+        ],
     },
     FontDef {
         id: "simhei",
@@ -78,7 +84,13 @@ pub struct TextLayout {
 /// Shape `text` into a coverage buffer at `font_size` px. Faux bold / italic
 /// are applied at the buffer level (1 px emboldening / ~12° shear), so no
 /// separate face files are needed.
-pub fn layout_text(text: &str, font_id: &str, font_size: f32, bold: bool, italic: bool) -> TextLayout {
+pub fn layout_text(
+    text: &str,
+    font_id: &str,
+    font_size: f32,
+    bold: bool,
+    italic: bool,
+) -> TextLayout {
     layout_text_ex(text, font_id, font_size, bold, italic, false, 0)
 }
 
@@ -94,7 +106,11 @@ pub fn layout_text_ex(
     underline: bool,
     align: u8,
 ) -> TextLayout {
-    let empty = TextLayout { width: 1, height: 1, coverage: vec![0] };
+    let empty = TextLayout {
+        width: 1,
+        height: 1,
+        coverage: vec![0],
+    };
     let font = match load_font(font_id) {
         Some(f) => f,
         None => return empty,
@@ -187,18 +203,33 @@ pub fn layout_text_ex(
         }
         pen_y += line_h;
     }
-    TextLayout { width, height, coverage: cov }
+    TextLayout {
+        width,
+        height,
+        coverage: cov,
+    }
 }
 
 /// Natural pixel size of a text run (what `layout_text` would produce).
 /// Falls back to a rough estimate when the font cannot be loaded.
-pub fn measure_text(text: &str, font_id: &str, font_size: f32, bold: bool, italic: bool) -> (f32, f32) {
+pub fn measure_text(
+    text: &str,
+    font_id: &str,
+    font_size: f32,
+    bold: bool,
+    italic: bool,
+) -> (f32, f32) {
     if load_font(font_id).is_some() {
         let l = layout_text(text, font_id, font_size, bold, italic);
         return (l.width as f32, l.height as f32);
     }
     let size = font_size.clamp(4.0, 512.0);
-    let max_line = text.lines().map(str::chars).map(|c| c.count()).max().unwrap_or(1);
+    let max_line = text
+        .lines()
+        .map(str::chars)
+        .map(|c| c.count())
+        .max()
+        .unwrap_or(1);
     ((max_line as f32) * size * 0.6, size * 1.4)
 }
 

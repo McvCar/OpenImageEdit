@@ -11,8 +11,7 @@ impl qobject::Bridge {
             let exe = match std::env::current_exe() {
                 Ok(path) => path.to_string_lossy().to_string(),
                 Err(_) => {
-                    self.as_mut()
-                        .set_status(QString::from("无法定位程序路径"));
+                    self.as_mut().set_status(QString::from("无法定位程序路径"));
                     return;
                 }
             };

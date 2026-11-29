@@ -190,9 +190,7 @@ impl Document {
     /// 子组不会被一起删掉，而是挂到被解散组的父组上（否则它们会悬空，
     /// 变成面板里再也渲染不出来的孤儿组）。
     pub fn ungroup(&mut self, gid: GroupId) -> Result<(), EditError> {
-        let group = self
-            .find_group(gid)
-            .ok_or(EditError::GroupNotFound(gid))?;
+        let group = self.find_group(gid).ok_or(EditError::GroupNotFound(gid))?;
         let parent = group.parent;
         let members = self.group_members(gid);
         let mut groups = self.groups.clone();
@@ -279,11 +277,7 @@ impl Document {
         Ok(removed)
     }
 
-    pub fn rename_group(
-        &mut self,
-        gid: GroupId,
-        name: impl Into<String>,
-    ) -> Result<(), EditError> {
+    pub fn rename_group(&mut self, gid: GroupId, name: impl Into<String>) -> Result<(), EditError> {
         let mut groups = self.groups.clone();
         let group = groups
             .iter_mut()
@@ -327,8 +321,7 @@ impl Document {
         group: Option<GroupId>,
     ) -> Result<Vec<EditOp>, EditError> {
         if let Some(gid) = group {
-            self.find_group(gid)
-                .ok_or(EditError::GroupNotFound(gid))?;
+            self.find_group(gid).ok_or(EditError::GroupNotFound(gid))?;
         }
         let layer = self.layers.get(index).ok_or(EditError::LayerIndex(index))?;
         let from = layer.group;
@@ -341,7 +334,11 @@ impl Document {
         let was_visible = layer.visible;
 
         let visible_to = if to_flags.hidden && !from_flags.hidden {
-            if was_visible { Some(false) } else { None }
+            if was_visible {
+                Some(false)
+            } else {
+                None
+            }
         } else if !to_flags.hidden && from_flags.hidden {
             let restore = from_flags
                 .hidden_group
@@ -353,7 +350,11 @@ impl Document {
                         .map(|(_, v)| *v)
                 })
                 .unwrap_or(true);
-            if was_visible != restore { Some(restore) } else { None }
+            if was_visible != restore {
+                Some(restore)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -591,11 +592,7 @@ impl Document {
         //   above=true（块显示在锚点行上面）→ 块最低成员紧贴锚点上面：
         //     t = shifted + 1
         // （与层拖动 k=1 时 toZ = m'∓1 完全一致；146 组随机场景验证过。）
-        let t = if above {
-            shifted + 1
-        } else {
-            shifted
-        };
+        let t = if above { shifted + 1 } else { shifted };
         let t = (t.max(1) as usize).min(n - k);
         // 目标排列 = 其余成员保持相对序，块（升序）插到 t。
         let mut to_order = Vec::with_capacity(n);
@@ -633,7 +630,10 @@ impl Document {
         if to_order.iter().enumerate().all(|(i, &v)| v == i) {
             return Ok(None); // 块已在目标位，无操作
         }
-        Ok(Some(EditOp::ReorderLayers { from_order, to_order }))
+        Ok(Some(EditOp::ReorderLayers {
+            from_order,
+            to_order,
+        }))
     }
     pub fn set_group_blend(&mut self, gid: GroupId, blend: BlendMode) -> Result<(), EditError> {
         let from = self
@@ -659,9 +659,7 @@ impl Document {
         blend: BlendMode,
     ) -> Result<(), EditError> {
         let (from_blend, from_pass) = {
-            let group = self
-                .find_group(gid)
-                .ok_or(EditError::GroupNotFound(gid))?;
+            let group = self.find_group(gid).ok_or(EditError::GroupNotFound(gid))?;
             (group.blend, group.pass_through)
         };
         let mut ops = Vec::new();
@@ -694,11 +692,7 @@ impl Document {
         if (from - to).abs() < f32::EPSILON {
             return Ok(());
         }
-        self.execute(EditOp::SetGroupOpacity {
-            id: gid,
-            from,
-            to,
-        })
+        self.execute(EditOp::SetGroupOpacity { id: gid, from, to })
     }
 
     pub fn set_group_pass_through(&mut self, gid: GroupId, pass: bool) -> Result<(), EditError> {
@@ -724,11 +718,7 @@ impl Document {
     /// 快照记录，撤销能精确还原折叠状态。
     ///
     /// 程序自动展开祖先（选层定位/拖拽入组）仍走 `_view`，不污染历史。
-    pub fn set_group_collapsed(
-        &mut self,
-        gid: GroupId,
-        collapsed: bool,
-    ) -> Result<(), EditError> {
+    pub fn set_group_collapsed(&mut self, gid: GroupId, collapsed: bool) -> Result<(), EditError> {
         let Some(group) = self.find_group(gid) else {
             return Err(EditError::GroupNotFound(gid));
         };
@@ -911,17 +901,13 @@ impl Document {
                 }
                 match &b.clip_shape {
                     Some(s) => {
-                        s.coverage(x, y)
-                            * b.mask
-                                .as_ref()
-                                .map(|m| m.coverage(x, y))
-                                .unwrap_or(1.0)
+                        s.coverage(x, y) * b.mask.as_ref().map(|m| m.coverage(x, y)).unwrap_or(1.0)
                     }
                     None => b.hit_alpha_at(x, y) as f32 / 255.0,
                 }
             })
             .unwrap_or(0.0)
-        .clamp(0.0, 1.0)
+            .clamp(0.0, 1.0)
     }
 
     /// 画布点选的文档级命中：`layers[index]` 在画布坐标 `(x, y)` 处实际
@@ -1103,7 +1089,10 @@ mod group_tests {
         // 标题行紧贴 L4 的下一行，组内相对序保持。
         doc.move_group_z(g1, 5, false).unwrap();
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L2", "L3", "L0", "L1", "L4"]
         );
         // 纯排序：归属不变。
@@ -1113,7 +1102,10 @@ mod group_tests {
         // 撤销恢复原排列；重做再生效。
         doc.undo().unwrap();
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L1", "L2", "L3", "L4"]
         );
         doc.redo().unwrap();
@@ -1123,7 +1115,10 @@ mod group_tests {
         // 上面 → 块最低成员紧贴 L0 的上一行。
         doc.move_group_z(g2, 3, true).unwrap();
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L2", "L3", "L1", "L4"]
         );
 
@@ -1144,7 +1139,10 @@ mod group_tests {
         doc.move_layer_to_group_at(5, Some(g1), 3).unwrap();
         assert_eq!(doc.layers[3].name, "L4");
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L1", "L4", "L2", "L3"]
         );
         assert_eq!(doc.layers[3].group, Some(g1));
@@ -1155,7 +1153,10 @@ mod group_tests {
         assert_eq!(doc.layers[5].name, "L4");
         assert_eq!(doc.layers[5].group, None);
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L1", "L2", "L3", "L4"]
         );
         doc.redo().unwrap();
@@ -1196,7 +1197,10 @@ mod group_tests {
             .unwrap();
         assert_eq!(doc.find_group(g2).unwrap().parent, Some(g1));
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L2", "L3", "L1", "L4"]
         );
 
@@ -1204,7 +1208,10 @@ mod group_tests {
         doc.undo().unwrap();
         assert_eq!(doc.find_group(g2).unwrap().parent, None);
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L1", "L2", "L3", "L4"]
         );
         doc.redo().unwrap();
@@ -1216,13 +1223,17 @@ mod group_tests {
         doc.move_group_to_group_at(g2, Some(g1), None).unwrap();
         assert_eq!(doc.find_group(g2).unwrap().parent, Some(g1));
         assert_eq!(
-            doc.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+            doc.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["背景", "L0", "L1", "L2", "L3", "L4"]
         );
 
         // target=None → 只排序不改归属。
         doc.undo().unwrap();
-        doc.move_group_to_group_at(g2, None, Some((2, false))).unwrap();
+        doc.move_group_to_group_at(g2, None, Some((2, false)))
+            .unwrap();
         assert_eq!(doc.find_group(g2).unwrap().parent, None);
         assert_eq!(doc.layers[2].name, "L2");
 
@@ -1278,7 +1289,10 @@ mod group_tests {
         let gid = doc.group_layers(&[1, 2, 3], None).unwrap();
         doc.set_group_visible(gid, false).unwrap();
         // 合成真值：全隐藏；眼睛图标：保持各自被隐藏前的状态。
-        assert!(doc.group_members(gid).iter().all(|&i| !doc.layers[i].visible));
+        assert!(doc
+            .group_members(gid)
+            .iter()
+            .all(|&i| !doc.layers[i].visible));
         assert!(doc.layer_display_visible(1), "原本显示的成员眼睛仍是睁眼");
         assert!(!doc.layer_display_visible(2), "原本手动隐藏的成员仍是闭眼");
         assert!(doc.layer_display_visible(3));
@@ -1318,7 +1332,10 @@ mod group_tests {
         assert!(doc.layers[1].visible);
 
         doc.set_group_visible(gid, false).unwrap();
-        assert!(doc.group_members(gid).iter().all(|&i| !doc.layers[i].visible));
+        assert!(doc
+            .group_members(gid)
+            .iter()
+            .all(|&i| !doc.layers[i].visible));
         assert_eq!(doc.find_group(gid).unwrap().hidden_snapshot.len(), 3);
 
         doc.set_group_visible(gid, true).unwrap();
@@ -1328,7 +1345,10 @@ mod group_tests {
         assert!(doc.find_group(gid).unwrap().hidden_snapshot.is_empty());
 
         doc.undo().unwrap();
-        assert!(doc.group_members(gid).iter().all(|&i| !doc.layers[i].visible));
+        assert!(doc
+            .group_members(gid)
+            .iter()
+            .all(|&i| !doc.layers[i].visible));
     }
 
     #[test]
@@ -1433,7 +1453,10 @@ mod group_tests {
         assert_eq!(doc.groups.len(), 2);
         let outer = doc.groups.iter().find(|g| g.name == "外层").unwrap().id;
         let inner = doc.groups.iter().find(|g| g.name == "内层").unwrap().id;
-        assert!(doc.find_group(inner).unwrap().collapsed, "PSD 的关闭态要保留");
+        assert!(
+            doc.find_group(inner).unwrap().collapsed,
+            "PSD 的关闭态要保留"
+        );
         assert_eq!(doc.find_group(inner).unwrap().parent, Some(outer));
         assert_eq!(doc.layers[1].group, None);
         assert_eq!(doc.layers[2].group, Some(inner));
@@ -1478,7 +1501,10 @@ mod group_tests {
         doc.set_group_locked(gid, true).unwrap();
         assert!(doc.group_members(gid).iter().all(|&i| doc.layers[i].locked));
         doc.undo().unwrap();
-        assert!(doc.group_members(gid).iter().all(|&i| !doc.layers[i].locked));
+        assert!(doc
+            .group_members(gid)
+            .iter()
+            .all(|&i| !doc.layers[i].locked));
     }
 
     #[test]
@@ -1533,7 +1559,10 @@ mod group_tests {
 
         doc.merge_group(outer).unwrap();
         assert!(doc.find_group(outer).is_none());
-        assert!(doc.find_group(inner).is_none(), "后代组也要一起删掉，不能留孤儿组");
+        assert!(
+            doc.find_group(inner).is_none(),
+            "后代组也要一起删掉，不能留孤儿组"
+        );
         assert_eq!(doc.layers.len(), 2, "3 层合成 1 层 + 背景");
         assert_eq!(doc.flatten(), before_pixels);
 
@@ -1595,10 +1624,7 @@ mod group_tests {
         let mut doc = doc_with_layers(3);
         let gid = doc.group_layers(&[1, 2], None).unwrap();
         doc.set_layer_locked(1, true).unwrap();
-        assert!(matches!(
-            doc.delete_group(gid),
-            Err(EditError::GroupLocked)
-        ));
+        assert!(matches!(doc.delete_group(gid), Err(EditError::GroupLocked)));
         assert_eq!(doc.layers.len(), 4, "拒绝时不能删掉任何一层");
         assert!(doc.find_group(gid).is_some());
     }
@@ -1633,10 +1659,7 @@ mod group_tests {
 
         // 撤销只还原折叠状态；组本身必须还在（否则就是"撤回上一步编组"）。
         doc.undo().unwrap();
-        assert!(
-            doc.find_group(gid).is_some(),
-            "撤销折叠不应把组一起撤掉"
-        );
+        assert!(doc.find_group(gid).is_some(), "撤销折叠不应把组一起撤掉");
         assert!(!doc.find_group(gid).unwrap().collapsed);
 
         doc.redo().unwrap();

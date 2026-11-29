@@ -214,14 +214,7 @@ impl qobject::Bridge {
         self.as_mut().commit_selection();
     }
 
-    pub fn sel_set_rect(
-        mut self: Pin<&mut Self>,
-        x0: f64,
-        y0: f64,
-        x1: f64,
-        y1: f64,
-        mode: i32,
-    ) {
+    pub fn sel_set_rect(mut self: Pin<&mut Self>, x0: f64, y0: f64, x1: f64, y1: f64, mode: i32) {
         let rect = rect_from_corners(x0, y0, x1, y1);
         let mask = SelectionMask::rect(rect);
         self.as_mut().combine_selection(mask, mode);
@@ -389,7 +382,8 @@ impl qobject::Bridge {
         if self.sel_wand_saved().to_string() == normalized {
             return;
         }
-        self.as_mut().set_sel_wand_saved(QString::from(normalized.as_str()));
+        self.as_mut()
+            .set_sel_wand_saved(QString::from(normalized.as_str()));
         self.persist_config();
     }
 
@@ -397,7 +391,8 @@ impl qobject::Bridge {
     pub fn save_sel_quick(mut self: Pin<&mut Self>, spec: &QString) {
         let normalized = super::super::config::normalize_quick(&spec.to_string())
             .unwrap_or_else(|| "24,40,160,1,1".to_string());
-        self.as_mut().set_sel_quick_saved(QString::from(normalized.as_str()));
+        self.as_mut()
+            .set_sel_quick_saved(QString::from(normalized.as_str()));
         self.persist_config();
     }
 
@@ -432,7 +427,9 @@ impl qobject::Bridge {
             let Some(session) = guard.as_ref() else {
                 return;
             };
-            session.doc.magic_wand_selection(seed.0, seed.1, opts, target)
+            session
+                .doc
+                .magic_wand_selection(seed.0, seed.1, opts, target)
         };
         let area = mask.area();
         self.as_mut().combine_selection(mask, mode);
@@ -469,7 +466,12 @@ impl qobject::Bridge {
         // 参数跟着 settings.ini 走，和魔术棒那套完全独立。
         let (sample_all, auto_enhance) = {
             let spec = self.sel_quick_saved().to_string();
-            let f = |i: usize| spec.split(',').nth(i).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0);
+            let f = |i: usize| {
+                spec.split(',')
+                    .nth(i)
+                    .and_then(|v| v.trim().parse::<i32>().ok())
+                    .unwrap_or(0)
+            };
             (f(3) != 0, f(4) != 0)
         };
         let selected = *self.selected_layer();
@@ -768,9 +770,7 @@ impl qobject::Bridge {
                 );
             }
             Ok(false) => {}
-            Err(message) => self
-                .as_mut()
-                .set_status(QString::from(message.as_str())),
+            Err(message) => self.as_mut().set_status(QString::from(message.as_str())),
         }
         // Cropping moves the canvas origin: canvas coordinates (and therefore
         // the selection) are no longer meaningful. 裁剪 op 自己已经把选区清

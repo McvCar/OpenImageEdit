@@ -49,13 +49,7 @@ impl DistributeAxis {
 }
 
 /// 把 `src` 图像按不透明度叠到 `out` 的 `(dx, dy)` 处（越界自动裁剪）。
-pub(crate) fn blend_image_at(
-    out: &mut RgbaImage,
-    src: &RgbaImage,
-    dx: i32,
-    dy: i32,
-    opacity: f32,
-) {
+pub(crate) fn blend_image_at(out: &mut RgbaImage, src: &RgbaImage, dx: i32, dy: i32, opacity: f32) {
     blend_image_at_mode(out, src, dx, dy, opacity, BlendMode::Normal);
 }
 
@@ -105,7 +99,8 @@ fn draw_layer_into(out: &mut RgbaImage, origin: (i32, i32), layer: &Layer) {
             // 标记直接用画布坐标绘制：先画到同尺寸临时图再按不透明度混合，
             // 这样「标记的不透明度」与整层合成保持同一套语义。
             let mut tmp = RgbaImage::new(out.width(), out.height());
-            m.translated(-origin.0 as f32, -origin.1 as f32).draw(&mut tmp);
+            m.translated(-origin.0 as f32, -origin.1 as f32)
+                .draw(&mut tmp);
             blend_image_at(out, &tmp, 0, 0, layer.opacity);
         }
     }
@@ -193,10 +188,7 @@ impl Document {
             if gid.is_some() {
                 layer.group = gid;
             }
-            ops.push(EditOp::AddLayer {
-                layer,
-                index,
-            });
+            ops.push(EditOp::AddLayer { layer, index });
             placed.push(index);
             index += 1;
         }
@@ -208,9 +200,7 @@ impl Document {
     /// 让人以为没生效）。
     pub fn duplicate_layer(&mut self, index: usize) -> Result<usize, EditError> {
         let made = self.duplicate_layers(&[index])?;
-        made.into_iter()
-            .next()
-            .ok_or(EditError::LayerIndex(index))
+        made.into_iter().next().ok_or(EditError::LayerIndex(index))
     }
 
     /// 批量复制：一条历史（面板多选 Ctrl+J / 右键复制）。
@@ -251,21 +241,13 @@ impl Document {
             })
             .collect();
         // 最终下标 = i + 1 + 比它低的源层数（升序序列里就是它的序号）。
-        let finals: Vec<usize> = picked
-            .iter()
-            .enumerate()
-            .map(|(k, &i)| i + 1 + k)
-            .collect();
+        let finals: Vec<usize> = picked.iter().enumerate().map(|(k, &i)| i + 1 + k).collect();
         self.execute(EditOp::Batch(ops))?;
         Ok(finals)
     }
 
     /// 批量设置不透明度：一条历史（多选拖滑杆）。
-    pub fn set_layers_opacity(
-        &mut self,
-        indices: &[usize],
-        opacity: f32,
-    ) -> Result<(), EditError> {
+    pub fn set_layers_opacity(&mut self, indices: &[usize], opacity: f32) -> Result<(), EditError> {
         let to = opacity.clamp(0.0, 1.0);
         let mut ops = Vec::new();
         for &i in indices {
@@ -327,9 +309,7 @@ impl Document {
         if n < 2 || delta == 0 {
             return Ok(());
         }
-        let moving: Vec<bool> = (0..n)
-            .map(|i| i > 0 && indices.contains(&i))
-            .collect();
+        let moving: Vec<bool> = (0..n).map(|i| i > 0 && indices.contains(&i)).collect();
         let mut order: Vec<usize> = (0..n).collect();
         let steps = (delta.unsigned_abs() as usize).min(n);
         for _ in 0..steps {
@@ -406,10 +386,8 @@ impl Document {
         let sb = src.bounds();
         let x0 = dest_offset.0.min(sb.x);
         let y0 = dest_offset.1.min(sb.y);
-        let x1 = (dest_offset.0 + dest_img.width() as i32)
-            .max(sb.x + sb.width as i32);
-        let y1 = (dest_offset.1 + dest_img.height() as i32)
-            .max(sb.y + sb.height as i32);
+        let x1 = (dest_offset.0 + dest_img.width() as i32).max(sb.x + sb.width as i32);
+        let y1 = (dest_offset.1 + dest_img.height() as i32).max(sb.y + sb.height as i32);
         let mut merged = RgbaImage::new((x1 - x0) as u32, (y1 - y0) as u32);
         blend_image_at(
             &mut merged,
@@ -434,10 +412,7 @@ impl Document {
                 before: dest_before,
                 after,
             },
-            EditOp::RemoveLayer {
-                index,
-                layer: src,
-            },
+            EditOp::RemoveLayer { index, layer: src },
         ]))?;
         Ok(below)
     }
@@ -611,10 +586,7 @@ impl Document {
                 layer: self.layers[i].clone(),
             });
         }
-        ops.push(EditOp::AddLayer {
-            layer,
-            index: at,
-        });
+        ops.push(EditOp::AddLayer { layer, index: at });
         self.execute(EditOp::Batch(ops))?;
         Ok(at)
     }
@@ -906,7 +878,10 @@ mod tests {
         assert_eq!(placed, vec![1]);
         assert_ne!(doc.layers[1].id, src_id, "粘贴层必须有独立 id");
         assert!(
-            doc.layers.iter().enumerate().all(|(i, l)| i == 1 || l.id != doc.layers[1].id),
+            doc.layers
+                .iter()
+                .enumerate()
+                .all(|(i, l)| i == 1 || l.id != doc.layers[1].id),
             "id 必须全局唯一"
         );
         doc.undo().unwrap();

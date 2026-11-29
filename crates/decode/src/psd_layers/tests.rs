@@ -255,9 +255,7 @@ fn make_psd_zip32(w: u32, h: u32, layer: &TestLayer, prediction: bool) -> Vec<u8
     push_u32(&mut out, 0);
     push_u16(&mut out, if prediction { 3 } else { 2 });
     for c in 0..4 {
-        let plane: Vec<f32> = (0..w * h)
-            .map(|_| (c * 40 + 17) as f32 / 255.0)
-            .collect();
+        let plane: Vec<f32> = (0..w * h).map(|_| (c * 40 + 17) as f32 / 255.0).collect();
         out.extend_from_slice(&encode(plane, h as usize, w as usize));
     }
     out
@@ -306,12 +304,18 @@ fn parses_layers_with_attributes_and_pixels() {
     assert_eq!(set.layers[0].offset, (0, 0));
     assert!((set.layers[0].opacity - 1.0).abs() < 1e-6);
     assert!(set.layers[0].visible);
-    assert_eq!(set.layers[0].image.get_pixel(0, 0), &Rgba([10, 20, 30, 255]));
+    assert_eq!(
+        set.layers[0].image.get_pixel(0, 0),
+        &Rgba([10, 20, 30, 255])
+    );
     assert_eq!(set.layers[1].name, "top");
     assert_eq!(set.layers[1].offset, (2, 1));
     assert!(!set.layers[1].visible);
     assert!((set.layers[1].opacity - 128.0 / 255.0).abs() < 1e-6);
-    assert_eq!(set.layers[1].image.get_pixel(0, 0), &Rgba([200, 100, 50, 128]));
+    assert_eq!(
+        set.layers[1].image.get_pixel(0, 0),
+        &Rgba([200, 100, 50, 128])
+    );
     assert_eq!(set.bytes, (4 * 3 + 3 * 2) * 4);
 }
 
@@ -497,10 +501,15 @@ fn corrupt_section_length_is_an_error_not_a_panic() {
 #[test]
 fn vendored_fixtures_parse_without_panicking() {
     const FIXTURES: &[(&str, &[u8])] = &[
-        ("green-1x1", include_bytes!("../../../../vendor/psd/tests/fixtures/green-1x1.psd")),
+        (
+            "green-1x1",
+            include_bytes!("../../../../vendor/psd/tests/fixtures/green-1x1.psd"),
+        ),
         (
             "chinese-name",
-            include_bytes!("../../../../vendor/psd/tests/fixtures/green-chinese-layer-name-1x1.psd"),
+            include_bytes!(
+                "../../../../vendor/psd/tests/fixtures/green-chinese-layer-name-1x1.psd"
+            ),
         ),
         (
             "negative-offset",
@@ -539,9 +548,8 @@ fn vendored_fixtures_parse_without_panicking() {
     // fixture, so a single test run shows all compatibility gaps.
     let mut problems = Vec::new();
     for (name, bytes) in FIXTURES {
-        let result = std::panic::catch_unwind(|| {
-            decode_psd_layers(bytes, DecodeOptions::default())
-        });
+        let result =
+            std::panic::catch_unwind(|| decode_psd_layers(bytes, DecodeOptions::default()));
         match result {
             Err(_) => problems.push(format!("{name}: PANIC")),
             Ok(Err(e)) => problems.push(format!("{name}: {e}")),
@@ -560,9 +568,13 @@ fn vendored_fixtures_parse_without_panicking() {
 
 #[test]
 fn unicode_layer_name_survives() {
-    let bytes = include_bytes!("../../../../vendor/psd/tests/fixtures/green-chinese-layer-name-1x1.psd");
+    let bytes =
+        include_bytes!("../../../../vendor/psd/tests/fixtures/green-chinese-layer-name-1x1.psd");
     let set = decode_psd_layers(bytes, DecodeOptions::default()).expect("parse");
-    assert!(set.layers.iter().any(|l| l.name.chars().any(|c| c as u32 > 127)));
+    assert!(set
+        .layers
+        .iter()
+        .any(|l| l.name.chars().any(|c| c as u32 > 127)));
 }
 
 /// 新补齐的图层模式必须带着自己的模式进到 `PsdLayerData`，而不是被当成
@@ -571,17 +583,25 @@ fn unicode_layer_name_survives() {
 fn extended_blend_modes_survive_decoding() {
     let cases: [(&[u8], editcore::BlendMode); 2] = [
         (
-            include_bytes!("../../../../vendor/psd/tests/fixtures/blending/blue-red-1x1-subtract.psd"),
+            include_bytes!(
+                "../../../../vendor/psd/tests/fixtures/blending/blue-red-1x1-subtract.psd"
+            ),
             editcore::BlendMode::Subtract,
         ),
         (
-            include_bytes!("../../../../vendor/psd/tests/fixtures/blending/blue-red-1x1-divide.psd"),
+            include_bytes!(
+                "../../../../vendor/psd/tests/fixtures/blending/blue-red-1x1-divide.psd"
+            ),
             editcore::BlendMode::Divide,
         ),
     ];
     for (bytes, want) in cases {
         let set = decode_psd_layers(bytes, DecodeOptions::default()).expect("parse");
-        let top = set.layers.iter().find(|l| l.name == "Top Layer").expect("top layer");
+        let top = set
+            .layers
+            .iter()
+            .find(|l| l.name == "Top Layer")
+            .expect("top layer");
         assert_eq!(top.blend, want);
     }
 }
@@ -814,10 +834,18 @@ fn profile_real_psd() {
     };
     let t = std::time::Instant::now();
     let bytes = std::fs::read(&path).expect("read");
-    println!("read      {:>8.1} ms  ({} MB)", ms(t), bytes.len() / 1_048_576);
+    println!(
+        "read      {:>8.1} ms  ({} MB)",
+        ms(t),
+        bytes.len() / 1_048_576
+    );
     let t = std::time::Instant::now();
     let psd = psd::Psd::from_bytes(&bytes).expect("parse");
-    println!("vendor    {:>8.1} ms  ({} layers)", ms(t), psd.layers().len());
+    println!(
+        "vendor    {:>8.1} ms  ({} layers)",
+        ms(t),
+        psd.layers().len()
+    );
     let t = std::time::Instant::now();
     let set = decode_psd_layers(&bytes, DecodeOptions::default()).expect("layers");
     println!(
@@ -826,8 +854,16 @@ fn profile_real_psd() {
         set.layer_count(),
         set.bytes / 1_048_576
     );
-    let visible_masked = set.layers.iter().filter(|l| l.mask.is_some() && l.visible).count();
-    let visible_clipped = set.layers.iter().filter(|l| l.clipping && l.visible).count();
+    let visible_masked = set
+        .layers
+        .iter()
+        .filter(|l| l.mask.is_some() && l.visible)
+        .count();
+    let visible_clipped = set
+        .layers
+        .iter()
+        .filter(|l| l.clipping && l.visible)
+        .count();
     println!(
         "masks     {:>8} (visible {}), clipping {:>4} (visible {})",
         set.masked, visible_masked, set.clipped, visible_clipped
@@ -893,10 +929,20 @@ fn inspect_real_psd() {
                 visible_empty += 1;
             }
         }
-        rows.push((nz, l.name.clone(), l.image.dimensions(), l.offset, l.visible, l.opacity));
+        rows.push((
+            nz,
+            l.name.clone(),
+            l.image.dimensions(),
+            l.offset,
+            l.visible,
+            l.opacity,
+        ));
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0));
-    println!("全透明层 {empty} / {}（其中可见 {visible_empty}）", set.layers.len());
+    println!(
+        "全透明层 {empty} / {}（其中可见 {visible_empty}）",
+        set.layers.len()
+    );
     for r in rows.iter().take(12) {
         println!(
             "  {:>9} px  {}  {:?} off={:?} vis={} op={:.2}",
@@ -906,17 +952,30 @@ fn inspect_real_psd() {
     println!("degraded: {:?}", set.degraded);
     println!(
         "前5: {:?}",
-        set.layers.iter().take(5).map(|l| l.name.clone()).collect::<Vec<_>>()
+        set.layers
+            .iter()
+            .take(5)
+            .map(|l| l.name.clone())
+            .collect::<Vec<_>>()
     );
     println!(
         "后5: {:?}",
-        set.layers.iter().rev().take(5).map(|l| l.name.clone()).collect::<Vec<_>>()
+        set.layers
+            .iter()
+            .rev()
+            .take(5)
+            .map(|l| l.name.clone())
+            .collect::<Vec<_>>()
     );
 
     // Colour census for the biggest layers: all-white RGBA would composite
     // to a blank canvas even though the alpha mask is perfectly fine.
     for r in rows.iter().take(4) {
-        if let Some(l) = set.layers.iter().find(|l| l.name == r.1 && l.image.dimensions() == r.2) {
+        if let Some(l) = set
+            .layers
+            .iter()
+            .find(|l| l.name == r.1 && l.image.dimensions() == r.2)
+        {
             let mut min = [255u8; 4];
             let mut max = [0u8; 4];
             let mut sum = [0u64; 4];
@@ -932,7 +991,12 @@ fn inspect_real_psd() {
             let center = l.image.get_pixel(l.image.width() / 2, l.image.height() / 2);
             println!(
                 "  [{}] {:?} min={:?} max={:?} mean={:?} center={:?}",
-                l.name, l.image.dimensions(), min, max, mean, center
+                l.name,
+                l.image.dimensions(),
+                min,
+                max,
+                mean,
+                center
             );
         }
     }
@@ -944,7 +1008,11 @@ fn inspect_real_psd() {
             if l.name == want {
                 let name = format!("C:/_APP_CODE/our_{}.png", want.replace(' ', "_"));
                 l.image.save(&name).expect("dump layer");
-                println!("dump -> {name} {:?} offset {:?}", l.image.dimensions(), l.offset);
+                println!(
+                    "dump -> {name} {:?} offset {:?}",
+                    l.image.dimensions(),
+                    l.offset
+                );
             }
         }
     }
@@ -957,7 +1025,12 @@ fn inspect_real_psd() {
     let out = doc.flatten();
     let path = std::path::Path::new(&path)
         .file_stem()
-        .map(|s| std::path::PathBuf::from(format!("C:/_APP_CODE/composite-{}.png", s.to_string_lossy())))
+        .map(|s| {
+            std::path::PathBuf::from(format!(
+                "C:/_APP_CODE/composite-{}.png",
+                s.to_string_lossy()
+            ))
+        })
         .unwrap_or_else(|| std::path::PathBuf::from("C:/_APP_CODE/composite-check.png"));
     out.save(&path).expect("save composite");
     println!("composite -> {}", path.display());

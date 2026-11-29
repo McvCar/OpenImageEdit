@@ -10,33 +10,30 @@ pub use blend::{blend_pixel, dissolve_hit, BlendIf, BlendMode, BlendRange};
 pub use color::{cmyk_of, hsl_of, PickedColor};
 pub use font::{measure_text, FONTS};
 
-
+mod document;
 mod geometry;
 mod gesture;
-mod mark;
+mod group_ops;
 mod layer;
 mod layer_ops;
-mod group_ops;
 pub mod layer_transform;
-pub mod snap;
-mod transform;
+mod mark;
 mod op;
 mod ops;
-mod document;
-mod selection;
 mod paint;
-mod retouch;
 mod psd_color;
+mod retouch;
+mod selection;
+pub mod snap;
+mod transform;
 
-pub use geometry::{Size, Rect, Selection};
+pub(crate) use document::DocumentSnapshot;
+pub use document::{Document, PsdGroupSeed, PsdLayerSeed};
+pub use geometry::{Rect, Selection, Size};
 pub use gesture::{
     apply_ratio_snap, snap_angle, snap_angle_15, solve_scale_gesture, RatioSnap, RatioSnapAxis,
     ScaleRole, ScaleSolve,
 };
-pub use selection::{
-    QuickSelectOptions, SelOps, SelShape, SelectionMask, SelectionState, WandOptions,
-};
-pub use mark::{MarkKind, Mark};
 pub use layer::{
     next_group_id, thumbnail_image, GroupId, Knockout, Layer, LayerContent, LayerGroup, LayerId,
     LayerMask, RasterLayer, StylePixels,
@@ -46,32 +43,30 @@ pub use layer_transform::{
     probe_lines as transform_probe_lines, Affine2, BoundsSolve, Field, LayerTransform, PanelValues,
     RectF, ReferencePoint, TransformParams, TRANSFORM_SERIAL_VERSION,
 };
+pub use mark::{Mark, MarkKind};
+pub use op::{EditError, EditOp};
+pub use paint::{crop_region, flood_fill, gradient_fill, Patch};
+pub use psd_color::{IccMode, IccTransform, SharedIcc, DEFAULT_MODE as DEFAULT_ICC_MODE, ICC_ENV};
+pub use retouch::{heal_clone, patch_fill, spot_heal, stroke_mask, BrushSpec, StrokeMask};
+pub use selection::{
+    QuickSelectOptions, SelOps, SelShape, SelectionMask, SelectionState, WandOptions,
+};
 pub use transform::{
     rotate_image, rotate_image_hq, rotate_into, rotate_into_centered, rotated_aabb_size,
     rotated_box_size, round_center, sample_affine, Transform,
 };
-pub use paint::{crop_region, flood_fill, gradient_fill, Patch};
-pub use retouch::{
-    heal_clone, patch_fill, spot_heal, stroke_mask, BrushSpec, StrokeMask,
-};
-pub use psd_color::{
-    IccMode, IccTransform, SharedIcc, DEFAULT_MODE as DEFAULT_ICC_MODE, ICC_ENV,
-};
-pub use op::{EditError, EditOp};
-pub use document::{Document, PsdGroupSeed, PsdLayerSeed};
-pub(crate) use document::DocumentSnapshot;
 
 // Cross-module private helpers (kept `pub(crate)` + re-exported so each
 // sibling module's `use super::*` can call them without naming the path).
-pub(crate) use layer_ops::blend_image_at;
 pub(crate) use document::{blend_over, blend_over_with};
+pub(crate) use layer_ops::blend_image_at;
 pub(crate) use mark::norm_rect;
-pub(crate) use transform::transform_document;
 pub(crate) use op::History;
 pub(crate) use ops::{
-    apply_canvas_resize, apply_delete_base, apply_region, apply_resize,
-    apply_view, clear_outside_selection, erase_base_pixels,
+    apply_canvas_resize, apply_delete_base, apply_region, apply_resize, apply_view,
+    clear_outside_selection, erase_base_pixels,
 };
+pub(crate) use transform::transform_document;
 
 #[cfg(test)]
 mod nondestructive_tests;
@@ -116,12 +111,7 @@ mod tests {
 
     #[test]
     fn lasso_selection_contains_polygon_interior() {
-        let sel = Selection::Lasso(vec![
-            (0.0, 0.0),
-            (10.0, 0.0),
-            (10.0, 10.0),
-            (0.0, 10.0),
-        ]);
+        let sel = Selection::Lasso(vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
         assert!(sel.contains(5.0, 5.0));
         assert!(!sel.contains(15.0, 5.0));
         assert_eq!(sel.bounds(), Rect::new(0, 0, 10, 10));
@@ -221,13 +211,19 @@ mod tests {
             4, 4, 10, 10,
         )))))
         .unwrap();
-        assert_eq!(doc.selection.as_ref().unwrap().mask().bounds, Rect::new(4, 4, 10, 10));
+        assert_eq!(
+            doc.selection.as_ref().unwrap().mask().bounds,
+            Rect::new(4, 4, 10, 10)
+        );
 
         // 取消选择也是一步历史，撤销后选区要回来。
         doc.set_selection(None).unwrap();
         assert!(doc.selection.is_none());
         doc.undo().unwrap();
-        assert_eq!(doc.selection.as_ref().unwrap().mask().bounds, Rect::new(4, 4, 10, 10));
+        assert_eq!(
+            doc.selection.as_ref().unwrap().mask().bounds,
+            Rect::new(4, 4, 10, 10)
+        );
         doc.redo().unwrap();
         assert!(doc.selection.is_none());
 
@@ -328,9 +324,7 @@ mod tests {
     #[test]
     fn scale_layer_resamples_content_and_keeps_offset() {
         let mut doc = Document::from_image(checker(32, 32));
-        let index = doc
-            .add_layer(Layer::new("clip", checker(8, 4)))
-            .unwrap();
+        let index = doc.add_layer(Layer::new("clip", checker(8, 4))).unwrap();
         doc.translate_layer(index, 5, 3).unwrap();
 
         doc.scale_layer(index, Size::new(16, 8), (5, 3)).unwrap();
@@ -362,10 +356,17 @@ mod tests {
         });
         let index = doc.add_layer(Layer::new("clip", image)).unwrap();
 
-        doc.transform_layer(index, Transform::FlipHorizontal).unwrap();
+        doc.transform_layer(index, Transform::FlipHorizontal)
+            .unwrap();
         let layer = &doc.layers[index];
-        assert_eq!(layer.image().unwrap().get_pixel(0, 0), &image::Rgba([0, 0, 255, 255]));
-        assert_eq!(layer.image().unwrap().get_pixel(3, 0), &image::Rgba([255, 0, 0, 255]));
+        assert_eq!(
+            layer.image().unwrap().get_pixel(0, 0),
+            &image::Rgba([0, 0, 255, 255])
+        );
+        assert_eq!(
+            layer.image().unwrap().get_pixel(3, 0),
+            &image::Rgba([255, 0, 0, 255])
+        );
         // 图层自身的框不动（以自身为轴翻转），base 一个像素都没变。
         assert_eq!(layer.offset(), (0, 0));
         assert_eq!(*doc.base_image(), base);
@@ -397,7 +398,10 @@ mod tests {
         doc.scale_layer_flipped(index, Size::new(8, 4), (0, 0), (true, false))
             .unwrap();
         let px = *doc.layers[index].image().unwrap().get_pixel(0, 0);
-        assert!(px[2] > 192 && px[0] < 64, "left edge should be blue: {px:?}");
+        assert!(
+            px[2] > 192 && px[0] < 64,
+            "left edge should be blue: {px:?}"
+        );
         let right = *doc.layers[index].image().unwrap().get_pixel(7, 0);
         assert!(
             right[0] > 192 && right[2] < 64,
@@ -552,11 +556,15 @@ mod tests {
         assert_eq!(doc.base_image().get_pixel(0, 0).0, [0, 0, 0, 0]);
         assert_eq!(doc.layers.len(), 1);
         doc.undo().unwrap();
-        assert_eq!(doc.layers[0].image().unwrap().get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(
+            doc.layers[0].image().unwrap().get_pixel(0, 0).0,
+            [255, 0, 0, 255]
+        );
     }
 
     #[test]
-    fn move_layer_is_single_reorder_op() {        // Drag-reorder in the panel relies on move_layer(from, to) being one
+    fn move_layer_is_single_reorder_op() {
+        // Drag-reorder in the panel relies on move_layer(from, to) being one
         // undoable step that lands the layer exactly at `to`.
         let mut doc = Document::from_image(checker(16, 16));
         doc.add_layer(Layer::new("a", checker(2, 2))).unwrap();
@@ -608,7 +616,10 @@ mod tests {
                 Transform::FlipHorizontal => (15, 0),
                 _ => (0, 7),
             };
-            assert_eq!(doc.composite_pixel(expected.0, expected.1).0, [255, 255, 255, 255]);
+            assert_eq!(
+                doc.composite_pixel(expected.0, expected.1).0,
+                [255, 255, 255, 255]
+            );
             doc.apply_transform(transform).unwrap();
             assert_eq!(doc.composite_pixel(0, 0).0, [255, 255, 255, 255]);
         }
@@ -616,11 +627,8 @@ mod tests {
 
     #[test]
     fn transform_moves_layers_and_undo_restores_everything() {
-        let mut doc = Document::from_image(RgbaImage::from_pixel(
-            20,
-            10,
-            image::Rgba([0, 0, 0, 255]),
-        ));
+        let mut doc =
+            Document::from_image(RgbaImage::from_pixel(20, 10, image::Rgba([0, 0, 0, 255])));
         let mut layer = Layer::new(
             "dot",
             RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])),
@@ -645,11 +653,8 @@ mod tests {
 
     #[test]
     fn rotate_ccw_moves_layer_to_expected_place() {
-        let mut doc = Document::from_image(RgbaImage::from_pixel(
-            20,
-            10,
-            image::Rgba([0, 0, 0, 255]),
-        ));
+        let mut doc =
+            Document::from_image(RgbaImage::from_pixel(20, 10, image::Rgba([0, 0, 0, 255])));
         let mut layer = Layer::new(
             "dot",
             RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])),
@@ -732,11 +737,8 @@ mod tests {
 
     #[test]
     fn crop_moves_layers_relative_to_the_new_origin() {
-        let mut doc = Document::from_image(RgbaImage::from_pixel(
-            40,
-            30,
-            image::Rgba([0, 0, 0, 255]),
-        ));
+        let mut doc =
+            Document::from_image(RgbaImage::from_pixel(40, 30, image::Rgba([0, 0, 0, 255])));
         let mut layer = Layer::new(
             "dot",
             RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255])),
@@ -804,7 +806,8 @@ mod tests {
     }
 
     #[test]
-    fn crop_then_rotate_keeps_the_view_on_the_same_content() {        let mut doc = Document::from_image(ramp(64, 48));
+    fn crop_then_rotate_keeps_the_view_on_the_same_content() {
+        let mut doc = Document::from_image(ramp(64, 48));
         doc.crop(Rect::new(10, 6, 20, 12)).unwrap();
         doc.apply_transform(Transform::Rotate90Cw).unwrap();
 
@@ -1030,11 +1033,8 @@ mod tests {
 
     #[test]
     fn flatten_composites_translated_layer() {
-        let mut doc = Document::from_image(RgbaImage::from_pixel(
-            16,
-            16,
-            image::Rgba([0, 0, 0, 255]),
-        ));
+        let mut doc =
+            Document::from_image(RgbaImage::from_pixel(16, 16, image::Rgba([0, 0, 0, 255])));
         let mut layer = Layer::new(
             "dot",
             RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])),
@@ -1271,7 +1271,11 @@ mod tests {
         let mut base = blank(64, 64);
         for y in 0..64 {
             for x in 0..64 {
-                let v = if ((x / 2 + y / 2) % 2) == 0 { 255u8 } else { 0u8 };
+                let v = if ((x / 2 + y / 2) % 2) == 0 {
+                    255u8
+                } else {
+                    0u8
+                };
                 base.put_pixel(x, y, image::Rgba([v, v, v, 255]));
             }
         }
@@ -1393,7 +1397,10 @@ mod tests {
     #[test]
     fn adjust_layer_pixels_only_touch_that_layer() {
         let mut doc = Document::from_image(grey_ramp(16, 4));
-        let mut layer = Layer::new("1", RgbaImage::from_pixel(8, 4, image::Rgba([90, 90, 90, 255])));
+        let mut layer = Layer::new(
+            "1",
+            RgbaImage::from_pixel(8, 4, image::Rgba([90, 90, 90, 255])),
+        );
         layer.set_offset((2, 0));
         doc.add_layer(layer).unwrap();
         let base_before = doc.base_image().clone();
@@ -1423,14 +1430,18 @@ mod tests {
             Err(EditError::LayerIndex(3))
         ));
         // A neutral parameter set is not a history entry.
-        doc.adjust_pixels(AdjustTarget::Base, &Adjust::identity()).unwrap();
+        doc.adjust_pixels(AdjustTarget::Base, &Adjust::identity())
+            .unwrap();
         assert!(!doc.can_undo());
     }
 
     #[test]
     fn scope_histogram_tracks_the_selected_scope() {
         let mut doc = Document::from_image(blank(16, 16));
-        let mut layer = Layer::new("1", RgbaImage::from_pixel(16, 16, image::Rgba([255, 0, 0, 255])));
+        let mut layer = Layer::new(
+            "1",
+            RgbaImage::from_pixel(16, 16, image::Rgba([255, 0, 0, 255])),
+        );
         layer.set_offset((0, 0));
         doc.add_layer(layer).unwrap();
 
@@ -1462,17 +1473,8 @@ mod paint_tests {
     #[test]
     fn flood_fill_touches_only_the_contiguous_half() {
         let img = two_halves();
-        let patch = flood_fill(
-            &img,
-            (0, 0),
-            (2, 2),
-            10,
-            true,
-            None,
-            [0, 255, 0, 255],
-            1.0,
-        )
-        .unwrap();
+        let patch =
+            flood_fill(&img, (0, 0), (2, 2), 10, true, None, [0, 255, 0, 255], 1.0).unwrap();
         // 右半边是蓝色，容差 10 不会越过去。
         assert_eq!(patch.rect, Rect::new(0, 0, 10, 20));
         assert_eq!(patch.image.get_pixel(0, 0).0, [0, 255, 0, 255]);
@@ -1543,10 +1545,7 @@ mod paint_tests {
         let patch = spot_heal(&img, &mask, 1.0).unwrap();
         let c = patch
             .image
-            .get_pixel(
-                (20 - patch.rect.x) as u32,
-                (20 - patch.rect.y) as u32,
-            )
+            .get_pixel((20 - patch.rect.x) as u32, (20 - patch.rect.y) as u32)
             .0;
         assert!(
             c[0] > 120,
@@ -1634,7 +1633,10 @@ mod paint_tests {
             sum / (im.width() - 1) as f64
         };
         let (db, dh) = (detail(&bil), detail(&hq));
-        assert!(dh > db * 1.05, "hq should be sharper: bilinear={db:.1} hq={dh:.1}");
+        assert!(
+            dh > db * 1.05,
+            "hq should be sharper: bilinear={db:.1} hq={dh:.1}"
+        );
     }
 
     #[test]
@@ -1674,7 +1676,11 @@ mod paint_tests {
         // 100×60 的实心块：扫一圈角度，输出尺寸与偏移都该是同一个值。
         let img = RgbaImage::from_pixel(100, 60, image::Rgba([200, 120, 40, 255]));
         let (nw, nh) = rotated_box_size(100, 60, true);
-        assert_eq!((nw, nh), (120, 120), "对角线正方形：ceil(hypot(100,60)) 取偶 + 2px 余量");
+        assert_eq!(
+            (nw, nh),
+            (120, 120),
+            "对角线正方形：ceil(hypot(100,60)) 取偶 + 2px 余量"
+        );
         let mut first: Option<(i32, i32)> = None;
         for deg in [0.0f32, 3.25, 17.0, 45.0, 61.5, 89.9, 120.0, 180.0] {
             let rad = deg.to_radians();
@@ -1728,10 +1734,7 @@ mod paint_tests {
             // 偏移 = (旧尺寸 - 新尺寸) / 2，直角下必然整除。
             assert_eq!(
                 delta,
-                (
-                    (800 - want.0 as i32) / 2,
-                    (600 - want.1 as i32) / 2
-                ),
+                ((800 - want.0 as i32) / 2, (600 - want.1 as i32) / 2),
                 "{deg}° 的偏移不能有半像素误差"
             );
         }
@@ -1753,7 +1756,13 @@ mod paint_tests {
             let deg = 90.0 * step as f32;
             let (out, delta) = rotate_image_hq(&base, deg, true);
             // 每次提交后 offset = 原始 offset + delta（不是逐次累加）。
-            assert_eq!(delta, ((640 - out.width() as i32) / 2, (480 - out.height() as i32) / 2));
+            assert_eq!(
+                delta,
+                (
+                    (640 - out.width() as i32) / 2,
+                    (480 - out.height() as i32) / 2
+                )
+            );
             last = out;
         }
         assert_eq!(last.dimensions(), (640, 480), "转满一圈尺寸必须回到原值");
@@ -1763,7 +1772,10 @@ mod paint_tests {
                 worst = worst.max((a.0[c] as i32 - b.0[c] as i32).abs());
             }
         }
-        assert!(worst <= 1, "转满一圈像素误差 {worst} 过大，说明在反复重采样");
+        assert!(
+            worst <= 1,
+            "转满一圈像素误差 {worst} 过大，说明在反复重采样"
+        );
     }
 
     #[test]
@@ -1802,4 +1814,3 @@ mod paint_tests {
         assert_eq!(doc.base_image().get_pixel(0, 0).0, [10, 10, 10, 255]);
     }
 }
-

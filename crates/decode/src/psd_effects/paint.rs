@@ -32,12 +32,7 @@ fn composite(
     let idx = ((y * w + x) * 4) as usize;
     let data = out.as_mut();
     let mut px = [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]];
-    editcore::blend_pixel(
-        &mut px,
-        [color[0], color[1], color[2], a as u8],
-        1.0,
-        mode,
-    );
+    editcore::blend_pixel(&mut px, [color[0], color[1], color[2], a as u8], 1.0, mode);
     data[idx..idx + 4].copy_from_slice(&px);
 }
 
@@ -193,10 +188,7 @@ pub fn set_trace_label(name: &str) {
 }
 
 pub(super) fn trace_label() -> String {
-    TRACE_LABEL
-        .lock()
-        .map(|s| s.clone())
-        .unwrap_or_default()
+    TRACE_LABEL.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 /// Photoshop's `Nose` (noise) knob: a deterministic grain multiplier for the
@@ -215,10 +207,7 @@ pub(super) fn noise_factor(x: u32, y: u32, noise: f32) -> f32 {
     if amount <= 0.0 {
         return 1.0;
     }
-    let mut h = x
-        .wrapping_mul(0x9E37_79B1)
-        ^ y.wrapping_mul(0x85EB_CA77)
-        ^ 0xC2B2_AE3D;
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77) ^ 0xC2B2_AE3D;
     h ^= h >> 15;
     h = h.wrapping_mul(0x2545_F491);
     h ^= h >> 13;
@@ -237,7 +226,13 @@ pub(super) fn contour_value(e: &LayerEffect, t: f32) -> f32 {
     }
 }
 
-pub(super) fn draw_drop_shadow(out: &mut RgbaImage, w: u32, h: u32, alpha: &[f32], e: &LayerEffect) {
+pub(super) fn draw_drop_shadow(
+    out: &mut RgbaImage,
+    w: u32,
+    h: u32,
+    alpha: &[f32],
+    e: &LayerEffect,
+) {
     let (dx, dy) = offset_vector(e.distance, e.angle);
     let shifted = shift_mask(alpha, w, h, dx, dy, 0.0);
     // Photoshop splits Size into spread and blur: the spread grows the outline by
@@ -378,7 +373,10 @@ pub(super) fn draw_stroke(
 ) {
     let size = e.size.max(0.5);
     let mode = blend_of(e.blend);
-    let gradient = e.gradient.as_ref().filter(|_| e.stroke_fill == StrokeFill::Gradient);
+    let gradient = e
+        .gradient
+        .as_ref()
+        .filter(|_| e.stroke_fill == StrokeFill::Gradient);
     // The band is measured from the shape's edge outwards / inwards, so an
     // outside stroke is exactly `size` px wide whatever the edge's angle.
     let (out_half, in_half) = match e.stroke_position {
@@ -386,8 +384,7 @@ pub(super) fn draw_stroke(
         StrokePosition::Inside => (0.0, size),
         StrokePosition::Center => (size / 2.0, size / 2.0),
     };
-    let (cov_out, cov_in) =
-        stroke_bands(alpha, w, h, dist_in, dist_out, out_half, in_half);
+    let (cov_out, cov_in) = stroke_bands(alpha, w, h, dist_in, dist_out, out_half, in_half);
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) as usize;
@@ -619,15 +616,7 @@ pub(super) fn draw_pattern_overlay(
             if pa <= 0.002 {
                 continue;
             }
-            composite(
-                out,
-                x,
-                y,
-                [px[0], px[1], px[2]],
-                cov,
-                e.opacity * pa,
-                mode,
-            );
+            composite(out, x, y, [px[0], px[1], px[2]], cov, e.opacity * pa, mode);
         }
     }
     true
@@ -682,15 +671,7 @@ pub(super) fn draw_bevel(out: &mut RgbaImage, w: u32, h: u32, alpha: &[f32], e: 
                 continue;
             }
             if shade > 0.0 {
-                composite(
-                    out,
-                    x,
-                    y,
-                    e.highlight_color,
-                    cov,
-                    e.highlight_opacity,
-                    hi,
-                );
+                composite(out, x, y, e.highlight_color, cov, e.highlight_opacity, hi);
             } else {
                 composite(out, x, y, e.shadow_color, cov, e.shadow_opacity, sh);
             }

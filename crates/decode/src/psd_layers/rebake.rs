@@ -188,8 +188,7 @@ pub fn rebake_group_styles(doc: &mut Document, hashes: &mut RebakeHashes) -> usi
             Some(fx) => fx,
             None => continue,
         };
-        let Some(baked) = crate::psd_effects::bake_group_effects(&alpha, size, offset, &fx)
-        else {
+        let Some(baked) = crate::psd_effects::bake_group_effects(&alpha, size, offset, &fx) else {
             continue;
         };
         if apply_group_bake(doc, gid, baked) {
@@ -201,10 +200,7 @@ pub fn rebake_group_styles(doc: &mut Document, hashes: &mut RebakeHashes) -> usi
 
 /// 组成员（子树，含嵌套子组的影子环，不含本组自己的影子层）当前的联合
 /// alpha，以及它的画布外接框。全空 / 超大 / 没有成员返回 `None`。
-fn group_joint_alpha(
-    doc: &Document,
-    gid: GroupId,
-) -> Option<(Vec<f32>, (u32, u32), (i32, i32))> {
+fn group_joint_alpha(doc: &Document, gid: GroupId) -> Option<(Vec<f32>, (u32, u32), (i32, i32))> {
     let descendants = doc.descendant_groups(gid);
     let is_member = |l: &editcore::Layer| {
         // 本组自己的环不算轮廓（否则旧环把自己包进新环，越滚越大）。
@@ -215,9 +211,7 @@ fn group_joint_alpha(
             .map(|g| g == gid || descendants.contains(&g))
             .unwrap_or(false)
     };
-    let usable = |l: &editcore::Layer| {
-        is_member(l) && l.visible && l.opacity > 0.0 && !l.clipping
-    };
+    let usable = |l: &editcore::Layer| is_member(l) && l.visible && l.opacity > 0.0 && !l.clipping;
     let mut acc: Option<(i32, i32, i32, i32)> = None;
     for l in doc.layers.iter() {
         if !usable(l) {
@@ -232,9 +226,12 @@ fn group_joint_alpha(
         let rect = (lx, ly, lx + lw as i32, ly + lh as i32);
         acc = Some(match acc {
             None => rect,
-            Some((al, at, ar, ab)) => {
-                (al.min(rect.0), at.min(rect.1), ar.max(rect.2), ab.max(rect.3))
-            }
+            Some((al, at, ar, ab)) => (
+                al.min(rect.0),
+                at.min(rect.1),
+                ar.max(rect.2),
+                ab.max(rect.3),
+            ),
         });
     }
     let (bx, by, br, bb) = acc?;
@@ -422,10 +419,7 @@ mod tests {
 
         let mut doc = Document::from_psd_layers_with_groups(
             (8, 8),
-            vec![
-                seed("影子", Some(1), true),
-                seed("成员", Some(1), false),
-            ],
+            vec![seed("影子", Some(1), true), seed("成员", Some(1), false)],
             vec![group(Some(fx))],
         );
         let gid = doc.groups[0].id;

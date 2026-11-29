@@ -128,14 +128,7 @@ fn patch_live_apply(session: &mut Session) {
     restore_dirty(session, st.target, &st.from, &mut st.dirty);
     if let Some(region) = session.patch_region.clone() {
         if let Some(img) = target_image(&session.doc, st.target) {
-            let patch = editcore::patch_fill(
-                img,
-                st.origin,
-                &region,
-                st.offset,
-                st.feather,
-                1.0,
-            );
+            let patch = editcore::patch_fill(img, st.origin, &region, st.offset, st.feather, 1.0);
             if let Some(p) = patch {
                 st.dirty = Some(p.rect);
                 session.doc.write_patch(st.target, &p);
@@ -211,7 +204,9 @@ impl qobject::Bridge {
         let selected = *self.selected_layer();
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(target) = pick_target(&session.doc, selected) else {
                 return;
             };
@@ -246,7 +241,9 @@ impl qobject::Bridge {
     pub fn retouch_move(mut self: Pin<&mut Self>, x: f64, y: f64) {
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(st) = session.brush_live.as_mut() else {
                 return;
             };
@@ -266,7 +263,9 @@ impl qobject::Bridge {
         let changed;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if session.brush_live.is_none() {
                 return;
             }
@@ -285,7 +284,9 @@ impl qobject::Bridge {
         let mut changed = false;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if let Some(mut st) = session.brush_live.take() {
                 if st.dirty.is_some() {
                     let mut dirty = st.dirty.take();
@@ -344,7 +345,9 @@ impl qobject::Bridge {
         let selected = *self.selected_layer();
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if session.patch_region.is_none() {
                 return;
             }
@@ -373,7 +376,9 @@ impl qobject::Bridge {
     pub fn patch_drag_move(mut self: Pin<&mut Self>, dx: f64, dy: f64) {
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(st) = session.patch_live.as_mut() else {
                 return;
             };
@@ -411,7 +416,9 @@ impl qobject::Bridge {
         let mut changed = false;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if let Some(mut st) = session.patch_live.take() {
                 if st.dirty.is_some() {
                     let mut dirty = st.dirty.take();
@@ -447,7 +454,9 @@ impl qobject::Bridge {
         let mut changed = false;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(target) = pick_target(&session.doc, selected) else {
                 return;
             };
@@ -504,7 +513,9 @@ impl qobject::Bridge {
         let end_color = Self::parse_color(&c1.to_string());
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(target) = pick_target(&session.doc, selected) else {
                 return;
             };
@@ -534,7 +545,9 @@ impl qobject::Bridge {
     pub fn gradient_move(mut self: Pin<&mut Self>, x: f64, y: f64) {
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             let Some(st) = session.gradient_live.as_mut() else {
                 return;
             };
@@ -548,7 +561,9 @@ impl qobject::Bridge {
         let changed;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if session.gradient_live.is_none() {
                 return;
             }
@@ -566,7 +581,9 @@ impl qobject::Bridge {
         let mut changed = false;
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             if let Some(mut st) = session.gradient_live.take() {
                 if st.dirty.is_some() {
                     let mut dirty = st.dirty.take();
@@ -639,8 +656,7 @@ impl qobject::Bridge {
                 //   合成器画出来的是原尺寸，框却还是拉伸后的外接框 —— 又是
                 //   「框和内容不一致」。这里先把 scale/flip 烘焙到预览快照
                 //   （一次 Lanczos），旋转本身仍然交给合成器实时转。
-                let no_scale = (t.scale.0 - 1.0).abs() < 1e-9
-                    && (t.scale.1 - 1.0).abs() < 1e-9;
+                let no_scale = (t.scale.0 - 1.0).abs() < 1e-9 && (t.scale.1 - 1.0).abs() < 1e-9;
                 let image = if no_scale {
                     (*t.source).clone()
                 } else {
@@ -686,12 +702,7 @@ impl qobject::Bridge {
     /// 所以来回拖多少次，位图都只被插值一次 —— 不会越拖越糊。
     /// P1-A：拖动帧角度可带修饰键 —— Shift 把**累计角度**吸附到 15° 整数倍
     /// （PS 语义；增量角按 `snap(base+delta)-base` 反推）。QML 只透传掩码。
-    pub fn rotate_layer_update(
-        mut self: Pin<&mut Self>,
-        degrees: f64,
-        expand: bool,
-        mods: i32,
-    ) {
+    pub fn rotate_layer_update(mut self: Pin<&mut Self>, degrees: f64, expand: bool, mods: i32) {
         // ★批量旋转实时帧：整组角度加同一个增量、中心绕并集框中心转。
         let handled = {
             let mut guard = self.session.borrow_mut();
@@ -723,9 +734,14 @@ impl qobject::Bridge {
         }
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
-            let Some(TransformSession::Rotate { live: st, frame, cap }) =
-                session.transform.as_mut()
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
+            let Some(TransformSession::Rotate {
+                live: st,
+                frame,
+                cap,
+            }) = session.transform.as_mut()
             else {
                 return;
             };
@@ -761,10 +777,7 @@ impl qobject::Bridge {
             //   「松手后图层挪了一下」（zoom 195% 时约 1px）。
             let (scx, scy) = st.start_center;
             let center = if expand {
-                (
-                    editcore::round_center(scx),
-                    editcore::round_center(scy),
-                )
+                (editcore::round_center(scx), editcore::round_center(scy))
             } else {
                 let (sw, sh) = snapshot.img().dimensions();
                 (
@@ -842,7 +855,9 @@ impl qobject::Bridge {
         }
         {
             let mut guard = self.session.borrow_mut();
-            let Some(session) = guard.as_mut() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
             // 落定吸角要按累计角算，但 base 在 take 之后才拿得到：先偷看。
             let base = match session.transform.as_ref() {
                 Some(TransformSession::Rotate { live, .. }) => live.base_degrees as f64,

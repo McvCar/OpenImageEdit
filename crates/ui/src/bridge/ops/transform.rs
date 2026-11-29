@@ -11,8 +11,8 @@
 use super::super::*;
 use editcore::alpha_fit::{fit_into_gaps, FitResult, ALPHA_THRESHOLD};
 use editcore::snap::{
-    canvas_candidates, guides_json, hole_candidates, prepare, rect_candidates, selection_candidates,
-    solve_rect, SnapAxis, SnapResult, EDGE_ALL,
+    canvas_candidates, guides_json, hole_candidates, prepare, rect_candidates,
+    selection_candidates, solve_rect, SnapAxis, SnapResult, EDGE_ALL,
 };
 
 // Qt::KeyboardModifier 位（QML 的 mouse.modifiers 原样透传）。
@@ -76,8 +76,12 @@ fn prepare_snap(session: &mut Session, moving: &[usize]) {
             b.height as f64,
             i as i32,
         ));
-        for h in editcore::alpha_fit::layer_holes(layer, ALPHA_THRESHOLD, MIN_HOLE_SIDE, HOLES_PER_SOURCE)
-        {
+        for h in editcore::alpha_fit::layer_holes(
+            layer,
+            ALPHA_THRESHOLD,
+            MIN_HOLE_SIDE,
+            HOLES_PER_SOURCE,
+        ) {
             c.extend(hole_candidates(h.0, h.1, h.2, h.3, i as i32));
         }
     }
@@ -134,7 +138,9 @@ pub(super) fn batch_targets_of(bridge: &qobject::Bridge, raster_only: bool) -> V
     };
     let mut out = Vec::new();
     for i in bridge.selection_indices() {
-        let Some(l) = session.doc.layers.get(i) else { continue };
+        let Some(l) = session.doc.layers.get(i) else {
+            continue;
+        };
         if l.locked {
             continue;
         }
@@ -324,7 +330,12 @@ impl qobject::Bridge {
                 return false;
             };
             match ts {
-                TransformSession::Move { index, start, start_center, .. } => {
+                TransformSession::Move {
+                    index,
+                    start,
+                    start_center,
+                    ..
+                } => {
                     if let Some(layer) = session.doc.layers.get_mut(index) {
                         layer.set_offset(start);
                         // 与 drag_translate_update 配对的回滚：手势期间 center 也跟着
@@ -420,7 +431,8 @@ impl qobject::Bridge {
             self.as_mut().set_gpu_static_url(QString::from(su.as_str()));
             self.as_mut().set_gpu_active_url(QString::from(au.as_str()));
             self.as_mut().set_gpu_above_url(QString::from(ou.as_str()));
-            self.as_mut().set_gpu_rect_json(QString::from(rect.as_str()));
+            self.as_mut()
+                .set_gpu_rect_json(QString::from(rect.as_str()));
             self.as_mut().set_gpu_live(true);
             if let Some(session) = self.session.borrow_mut().as_mut() {
                 session.nudge_active = true;
@@ -440,11 +452,16 @@ impl qobject::Bridge {
     /// live 会话已不是本 nudge 建立的，此时**不能**调 `drag_translate_end`
     /// ——它会误关掉新手势的 GPU 并把别人的位移当成自己的提交。
     pub fn nudge_end(mut self: Pin<&mut Self>) {
-        let still_ours = self.session.borrow().as_ref().map(|s| {
-            s.nudge_active
-                && (matches!(s.transform, Some(TransformSession::Move { .. }))
-                    || s.batch_kind() == Some(BATCH_MOVE))
-        }).unwrap_or(false);
+        let still_ours = self
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| {
+                s.nudge_active
+                    && (matches!(s.transform, Some(TransformSession::Move { .. }))
+                        || s.batch_kind() == Some(BATCH_MOVE))
+            })
+            .unwrap_or(false);
         if !still_ours {
             // 会话已被别的手势接管：只清标记，绝不碰 GPU / 文档。
             if let Some(session) = self.session.borrow_mut().as_mut() {
@@ -616,7 +633,8 @@ impl qobject::Bridge {
                     self.as_mut().set_gpu_static_url(QString::from(su.as_str()));
                     self.as_mut().set_gpu_active_url(QString::from(au.as_str()));
                     self.as_mut().set_gpu_above_url(QString::from(ou.as_str()));
-                    self.as_mut().set_gpu_rect_json(QString::from(rect.as_str()));
+                    self.as_mut()
+                        .set_gpu_rect_json(QString::from(rect.as_str()));
                     self.as_mut().set_gpu_live(true);
                 } else {
                     self.as_mut().set_gpu_live(false);
@@ -951,7 +969,8 @@ impl qobject::Bridge {
             session.doc.set_layer_transform(ix, Some(t))
         };
         if let Err(e) = result {
-            self.as_mut().set_status(QString::from(e.to_string().as_str()));
+            self.as_mut()
+                .set_status(QString::from(e.to_string().as_str()));
             return false;
         }
         self.as_mut().refresh_preview();

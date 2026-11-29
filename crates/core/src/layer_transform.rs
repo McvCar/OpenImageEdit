@@ -40,26 +40,61 @@ pub struct Affine2 {
 
 impl Affine2 {
     pub const fn identity() -> Self {
-        Self { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
     }
 
     pub const fn translation(tx: f64, ty: f64) -> Self {
-        Self { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: tx, f: ty }
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: tx,
+            f: ty,
+        }
     }
 
     pub fn rotation(degrees: f64) -> Self {
         let r = degrees.to_radians();
         let (s, c) = (r.sin(), r.cos());
-        Self { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 }
+        Self {
+            a: c,
+            b: s,
+            c: -s,
+            d: c,
+            e: 0.0,
+            f: 0.0,
+        }
     }
 
     pub const fn scaling(sx: f64, sy: f64) -> Self {
-        Self { a: sx, b: 0.0, c: 0.0, d: sy, e: 0.0, f: 0.0 }
+        Self {
+            a: sx,
+            b: 0.0,
+            c: 0.0,
+            d: sy,
+            e: 0.0,
+            f: 0.0,
+        }
     }
 
     /// 斜切：`x' = x + kx*y`，`y' = y + ky*x`。
     pub const fn shear(kx: f64, ky: f64) -> Self {
-        Self { a: 1.0, b: ky, c: kx, d: 1.0, e: 0.0, f: 0.0 }
+        Self {
+            a: 1.0,
+            b: ky,
+            c: kx,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
     }
 
     /// 组合 `self ∘ rhs`（先施加 `rhs`）。
@@ -75,7 +110,10 @@ impl Affine2 {
     }
 
     pub fn apply(self, p: (f64, f64)) -> (f64, f64) {
-        (self.a * p.0 + self.c * p.1 + self.e, self.b * p.0 + self.d * p.1 + self.f)
+        (
+            self.a * p.0 + self.c * p.1 + self.e,
+            self.b * p.0 + self.d * p.1 + self.f,
+        )
     }
 
     /// 退化（scale=0、斜切奇异）时返回 `None`，调用方不得继续取样。
@@ -110,7 +148,12 @@ pub struct RectF {
 
 impl RectF {
     pub const fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     pub fn right(self) -> f64 {
@@ -126,7 +169,12 @@ impl RectF {
     }
 
     pub fn from_points(points: &[(f64, f64); 4]) -> Self {
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let (mut x0, mut y0, mut x1, mut y1) = (
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        );
         for &(x, y) in points {
             x0 = x0.min(x);
             y0 = y0.min(y);
@@ -242,10 +290,13 @@ impl TransformParams {
         out.extend_from_slice(PARAMS_MAGIC);
         out.extend_from_slice(&self.version.to_le_bytes());
         for v in [
-            self.center.0, self.center.1,
-            self.scale.0, self.scale.1,
+            self.center.0,
+            self.center.1,
+            self.scale.0,
+            self.scale.1,
             self.rotation,
-            self.skew.0, self.skew.1,
+            self.skew.0,
+            self.skew.1,
         ] {
             out.extend_from_slice(&v.to_le_bytes());
         }
@@ -294,7 +345,15 @@ impl TransformParams {
         } else {
             None
         };
-        let params = Self { version, center: (cx, cy), scale: (sx, sy), rotation, flip, skew: (kx, ky), perspective };
+        let params = Self {
+            version,
+            center: (cx, cy),
+            scale: (sx, sy),
+            rotation,
+            flip,
+            skew: (kx, ky),
+            perspective,
+        };
         if !params.is_finite() {
             return None;
         }
@@ -378,7 +437,10 @@ impl LayerTransform {
     /// `source px → canvas px`（连续坐标，像素中心 0.5 约定）。
     pub fn matrix(&self) -> Affine2 {
         let (w, h) = self.source_size();
-        let (fx, fy) = (if self.flip.0 { -1.0 } else { 1.0 }, if self.flip.1 { -1.0 } else { 1.0 });
+        let (fx, fy) = (
+            if self.flip.0 { -1.0 } else { 1.0 },
+            if self.flip.1 { -1.0 } else { 1.0 },
+        );
         let mut m = Affine2::translation(-w / 2.0, -h / 2.0);
         m = Affine2::shear(self.skew.0, self.skew.1).mul(m);
         m = Affine2::scaling(self.scale.0 * fx, self.scale.1 * fy).mul(m);
@@ -434,14 +496,22 @@ impl LayerTransform {
         if !(u >= 0.0 && v >= 0.0 && u < w as f64 && v < h as f64) {
             return false;
         }
-        let px = self.source.get_pixel((u as u32).min(w - 1), (v as u32).min(h - 1));
+        let px = self
+            .source
+            .get_pixel((u as u32).min(w - 1), (v as u32).min(h - 1));
         px[3] >= threshold
     }
 
     /// D10：外接框左上角 + 外接框尺寸 + 累计角度。
     pub fn panel_values(&self) -> PanelValues {
         let b = self.bounds();
-        PanelValues { x: b.x, y: b.y, width: b.width, height: b.height, rotation: self.rotation }
+        PanelValues {
+            x: b.x,
+            y: b.y,
+            width: b.width,
+            height: b.height,
+            rotation: self.rotation,
+        }
     }
 
     /// 数值面板回写（等比解，任意角度稳定）。
@@ -507,7 +577,11 @@ impl LayerTransform {
         let b = self.bounds();
         let m = self.matrix();
         if solve == BoundsSolve::Uniform {
-            let cur = if field == Field::Width { b.width } else { b.height };
+            let cur = if field == Field::Width {
+                b.width
+            } else {
+                b.height
+            };
             if cur <= f64::EPSILON {
                 return false;
             }
@@ -527,7 +601,11 @@ impl LayerTransform {
         };
         // 90° 附近 driven ≈ 0：该轴几乎不响应目标尺寸，退回等比避免抖动/爆值。
         if driven <= 1e-6 * (fixed + driven + 1.0) {
-            let cur = if field == Field::Width { b.width } else { b.height };
+            let cur = if field == Field::Width {
+                b.width
+            } else {
+                b.height
+            };
             if cur <= f64::EPSILON {
                 return false;
             }
@@ -869,7 +947,11 @@ fn set_positive(slot: &mut f64, v: f64) -> bool {
 /// 记录现有几何期望值，也供 `scripts/transform_probe.sh` 做回归断言。
 pub fn probe_lines() -> Vec<String> {
     fn f(v: f64) -> f64 {
-        if v.abs() < 5e-7 { 0.0 } else { v }
+        if v.abs() < 5e-7 {
+            0.0
+        } else {
+            v
+        }
     }
     fn num(v: f64) -> String {
         format!("{:.6}", f(v))
@@ -879,10 +961,7 @@ pub fn probe_lines() -> Vec<String> {
         format!("[{}]", parts.join(","))
     }
     fn arr4(values: [(f64, f64); 4]) -> String {
-        let parts: Vec<String> = values
-            .iter()
-            .flat_map(|&(x, y)| [num(x), num(y)])
-            .collect();
+        let parts: Vec<String> = values.iter().flat_map(|&(x, y)| [num(x), num(y)]).collect();
         format!("[{}]", parts.join(","))
     }
     fn case(name: &str, t: &LayerTransform) -> (String, bool) {
@@ -994,7 +1073,9 @@ pub fn probe_lines() -> Vec<String> {
         && (after.y - before.y).abs() < 1e-6;
     lines.push(format!(
         r#"{{"event":"transform-case","case":"panel-pivot","panel_ok":{},"w":{},"angle":{}}}"#,
-        panel_ok, num(after.width), num(after.rotation)
+        panel_ok,
+        num(after.width),
+        num(after.rotation)
     ));
     all_ok &= panel_ok;
     n += 1;
@@ -1061,7 +1142,10 @@ mod tests {
     fn identity_maps_source_to_itself() {
         let t = LayerTransform::new(src());
         assert_eq!(t.matrix(), Affine2::identity());
-        assert_eq!(t.quad(), [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]);
+        assert_eq!(
+            t.quad(),
+            [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        );
         assert_eq!(t.bounds(), RectF::new(0.0, 0.0, 100.0, 80.0));
         assert!(t.is_identity_fast_path());
         assert_point(t.inverse().unwrap().apply((12.5, 40.5)), (12.5, 40.5));
@@ -1117,7 +1201,14 @@ mod tests {
     #[test]
     fn scale_down_then_up_never_bakes_source() {
         let mut t = LayerTransform::new(src());
-        for (sx, sy) in [(0.4, 0.4), (2.5, 2.5), (1.0, 1.0), (0.1, 0.1), (10.0, 10.0), (1.0, 1.0)] {
+        for (sx, sy) in [
+            (0.4, 0.4),
+            (2.5, 2.5),
+            (1.0, 1.0),
+            (0.1, 0.1),
+            (10.0, 10.0),
+            (1.0, 1.0),
+        ] {
             t.scale = (sx, sy);
             assert_eq!((t.source.width(), t.source.height()), (100, 80));
         }
@@ -1292,19 +1383,26 @@ mod tests {
             t.scale = (1.2, 0.9);
             let before = t.bounds();
             let (sx, sy) = t.scale;
-            let target = RectF::new(
-                before.x,
-                before.y,
-                before.width * 1.5,
-                before.height * 1.5,
+            let target = RectF::new(before.x, before.y, before.width * 1.5, before.height * 1.5);
+            assert!(
+                t.set_bounds_rect(target, EDGE_RIGHT | EDGE_BOTTOM),
+                "deg={deg}"
             );
-            assert!(t.set_bounds_rect(target, EDGE_RIGHT | EDGE_BOTTOM), "deg={deg}");
             let after = t.bounds();
-            assert!((after.width / before.width - 1.5).abs() < 1e-6, "deg={deg} w");
-            assert!((after.height / before.height - 1.5).abs() < 1e-6, "deg={deg} h");
+            assert!(
+                (after.width / before.width - 1.5).abs() < 1e-6,
+                "deg={deg} w"
+            );
+            assert!(
+                (after.height / before.height - 1.5).abs() < 1e-6,
+                "deg={deg} h"
+            );
             // 比例保持不变 = 没有把图压扁。
             let ratio_before = sx / sy;
-            assert!((t.scale.0 / t.scale.1 - ratio_before).abs() < 1e-9, "deg={deg}");
+            assert!(
+                (t.scale.0 / t.scale.1 - ratio_before).abs() < 1e-9,
+                "deg={deg}"
+            );
             assert!((after.x - before.x).abs() < 1e-6);
             assert!((after.y - before.y).abs() < 1e-6);
         }

@@ -73,10 +73,7 @@ impl RecordInfo {
 
     /// 图层宽高（矩形是边界约定，宽 = right - left）。
     pub fn size(&self) -> (i32, i32) {
-        (
-            self.rect.3 - self.rect.1,
-            self.rect.2 - self.rect.0,
-        )
+        (self.rect.3 - self.rect.1, self.rect.2 - self.rect.0)
     }
 }
 

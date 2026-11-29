@@ -10,5 +10,6 @@ pub use composite::{
     composite_document, composite_for_preview, render_for_viewport, PreviewComposer,
 };
 pub use scale::{
-    crop_region, display_size, needs_straighten, resize_to, scale_for, straighten_texture, Viewport, Zoom,
+    crop_region, display_size, needs_straighten, resize_to, scale_for, straighten_texture,
+    Viewport, Zoom,
 };

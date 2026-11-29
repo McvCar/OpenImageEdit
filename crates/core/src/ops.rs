@@ -125,7 +125,9 @@ pub(crate) fn apply_canvas_resize(doc: &mut Document, to: Size) {
     let tx0 = dx.max(0);
     let ty0 = dy.max(0);
     let w = (old.width() as i64 - sx0).min(to.width as i64 - tx0).max(0) as u32;
-    let h = (old.height() as i64 - sy0).min(to.height as i64 - ty0).max(0) as u32;
+    let h = (old.height() as i64 - sy0)
+        .min(to.height as i64 - ty0)
+        .max(0) as u32;
 
     let mut new_base = image::RgbaImage::new(to.width, to.height);
     if w > 0 && h > 0 {
@@ -240,7 +242,10 @@ pub(crate) fn apply_region(doc: &mut Document, target: AdjustTarget, rect: Rect,
             None => return,
         },
     };
-    let w = rect.width.min(img.width()).min(dst.width().saturating_sub(rect.x.max(0) as u32));
+    let w = rect
+        .width
+        .min(img.width())
+        .min(dst.width().saturating_sub(rect.x.max(0) as u32));
     let h = rect
         .height
         .min(img.height())

@@ -69,12 +69,7 @@ impl Mark {
 }
 
 pub(crate) fn norm_rect(r: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
-    (
-        r.0.min(r.2),
-        r.1.min(r.3),
-        r.0.max(r.2),
-        r.1.max(r.3),
-    )
+    (r.0.min(r.2), r.1.min(r.3), r.0.max(r.2), r.1.max(r.3))
 }
 
 impl Mark {
@@ -154,7 +149,11 @@ impl Mark {
     pub fn display_name(&self) -> String {
         if self.kind == MarkKind::Text && !self.text.trim().is_empty() {
             let trimmed: String = self.text.trim().chars().take(8).collect();
-            let ellipsis = if self.text.trim().chars().count() > 8 { "…" } else { "" };
+            let ellipsis = if self.text.trim().chars().count() > 8 {
+                "…"
+            } else {
+                ""
+            };
             return format!("{}：{}{}", self.kind_label(), trimmed, ellipsis);
         }
         self.kind_label().to_string()
@@ -204,15 +203,7 @@ fn stroke_rect_px(img: &mut RgbaImage, x0: f32, y0: f32, x1: f32, y1: f32, w: f3
 /// Fill an ellipse inscribed in (x0,y0)-(x1,y1). With `ring > 0` only the
 /// outer ring of that thickness (the stroke) is painted instead of the whole
 /// interior — a per-pixel test, so strokes never overwrite the fill color.
-fn fill_ellipse_px(
-    img: &mut RgbaImage,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    c: [u8; 4],
-    ring: f32,
-) {
+fn fill_ellipse_px(img: &mut RgbaImage, x0: f32, y0: f32, x1: f32, y1: f32, c: [u8; 4], ring: f32) {
     let cx = (x0 + x1) / 2.0;
     let cy = (y0 + y1) / 2.0;
     let rx = ((x1 - x0) / 2.0).max(0.5);
@@ -251,13 +242,7 @@ fn stamp_brush(img: &mut RgbaImage, cx: f32, cy: f32, r: f32, c: [u8; 4]) {
     }
 }
 
-fn draw_thick_segment(
-    img: &mut RgbaImage,
-    a: (f32, f32),
-    b: (f32, f32),
-    w: f32,
-    c: [u8; 4],
-) {
+fn draw_thick_segment(img: &mut RgbaImage, a: (f32, f32), b: (f32, f32), w: f32, c: [u8; 4]) {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let len = (dx * dx + dy * dy).sqrt();
@@ -270,7 +255,13 @@ fn draw_thick_segment(
     }
 }
 
-fn fill_triangle_px(img: &mut RgbaImage, p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), c: [u8; 4]) {
+fn fill_triangle_px(
+    img: &mut RgbaImage,
+    p0: (f32, f32),
+    p1: (f32, f32),
+    p2: (f32, f32),
+    c: [u8; 4],
+) {
     let area = (p1.0 - p0.0) * (p2.1 - p0.1) - (p2.0 - p0.0) * (p1.1 - p0.1);
     if area.abs() < f32::EPSILON {
         return;
@@ -522,4 +513,3 @@ fn draw_mark(img: &mut RgbaImage, mark: &Mark, sx: f32, sy: f32) {
         }
     }
 }
-

@@ -138,7 +138,11 @@ fn install() {
             &mut handles as *mut Vec<isize> as isize,
         );
         for hwnd in handles {
-            if HOOKED.lock().map(|list| list.iter().any(|(h, _)| *h == hwnd)).unwrap_or(true) {
+            if HOOKED
+                .lock()
+                .map(|list| list.iter().any(|(h, _)| *h == hwnd))
+                .unwrap_or(true)
+            {
                 continue;
             }
             let old = win::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, window_proc as isize);
@@ -463,8 +467,14 @@ unsafe fn create_cursor(buf: &Pixels, hot_x: i32, hot_y: i32) -> Option<isize> {
         clr_used: 0,
         clr_important: 0,
     };
-    let mut color_info = BitmapInfo { header: header(32), colors: [0; 256] };
-    let mut mask_info = BitmapInfo { header: header(1), colors: [0; 256] };
+    let mut color_info = BitmapInfo {
+        header: header(32),
+        colors: [0; 256],
+    };
+    let mut mask_info = BitmapInfo {
+        header: header(1),
+        colors: [0; 256],
+    };
 
     let mut color_bits: *mut c_void = std::ptr::null_mut();
     let mut mask_bits: *mut c_void = std::ptr::null_mut();
@@ -505,7 +515,13 @@ unsafe fn create_cursor(buf: &Pixels, hot_x: i32, hot_y: i32) -> Option<isize> {
         *byte = value;
     }
 
-    let mut info = IconInfo { icon: 1, hot_x, hot_y, mask, color };
+    let mut info = IconInfo {
+        icon: 1,
+        hot_x,
+        hot_y,
+        mask,
+        color,
+    };
     let cursor = CreateIconIndirect(&mut info);
     DeleteObject(color);
     DeleteObject(mask);
@@ -558,7 +574,10 @@ pub fn dump_cursors(prefix: &str) {
         }
         let path = format!("{prefix}-{name}.png");
         let _ = img.save(&path);
-        println!("{{\"phase\":\"ui\",\"event\":\"cursor-dump\",\"path\":\"{}\"}}", path.replace('\\', "/"));
+        println!(
+            "{{\"phase\":\"ui\",\"event\":\"cursor-dump\",\"path\":\"{}\"}}",
+            path.replace('\\', "/")
+        );
     }
 }
 
@@ -641,4 +660,3 @@ mod win {
         pub fn DeleteObject(obj: Handle) -> i32;
     }
 }
-

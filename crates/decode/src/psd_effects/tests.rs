@@ -1,5 +1,5 @@
-use super::*;
 use super::ops::*;
+use super::*;
 use psd::effects::{GlowSource, Gradient, GradientKind, StrokeFill};
 use psd::BlendMode;
 
@@ -107,7 +107,10 @@ fn group_stroke_rings_the_joint_alpha() {
     // coords shifted by the pad (+3).
     let ring = front.get_pixel(5 + 3, 3 + 3).0;
     assert!(ring[3] > 0 && ring[0] > 0, "ring right of square 1");
-    assert!(front.get_pixel(9 + 3, 3 + 3).0[3] > 0, "ring left of square 2");
+    assert!(
+        front.get_pixel(9 + 3, 3 + 3).0[3] > 0,
+        "ring left of square 2"
+    );
     // Between the squares there is no ring.
     assert_eq!(front.get_pixel(8 + 3, 3 + 3).0[3], 0);
     // Inside a square the ring does not reach (outside stroke).
@@ -166,10 +169,7 @@ fn group_inner_effects_and_overlays_land_on_the_front_raster() {
     shadow.angle = 90.0;
     let baked = bake_group_effects(&alpha, (w, h), (0, 0), &[shadow]).expect("inner shadow");
     let front = baked.front.as_ref().expect("inner shadow raster");
-    assert!(
-        front.pixels().any(|p| p.0[3] > 0),
-        "内阴影不能整块消失"
-    );
+    assert!(front.pixels().any(|p| p.0[3] > 0), "内阴影不能整块消失");
 
     let mut glow = effect(EffectKind::InnerGlow);
     glow.color = [255, 255, 255];
@@ -269,7 +269,8 @@ fn coverage_marks_the_pixels_the_styles_painted() {
 }
 
 #[test]
-fn drop_shadow_paints_below_the_content() {        let img = layer(6, 6, [255, 255, 255, 255], 1);
+fn drop_shadow_paints_below_the_content() {
+    let img = layer(6, 6, [255, 255, 255, 255], 1);
     let mut e = effect(EffectKind::DropShadow);
     e.size = 1.0;
     e.distance = 2.0;
@@ -326,7 +327,11 @@ fn contour_remaps_the_shadow_matte() {
         points: vec![(0.0, 0.0), (1.0, 1.0)],
     });
     let same = bake(&img, (0, 0), &[identity]).expect("identity contour");
-    assert_eq!(clean.image.as_raw(), same.image.as_raw(), "直线等高线是恒等映射");
+    assert_eq!(
+        clean.image.as_raw(),
+        same.image.as_raw(),
+        "直线等高线是恒等映射"
+    );
 
     e.contour = Some(psd::effects::Contour {
         points: vec![(0.0, 0.0), (0.5, 0.0), (1.0, 1.0)],
@@ -379,12 +384,21 @@ fn distance_fields_are_signed_and_start_at_the_edge() {
     alpha[12] = 1.0; // centre
     let out = dist_outside(&alpha, w, h);
     assert_eq!(out[12], -0.5, "inside is −0.5");
-    assert!((out[13] - 0.5).abs() < 1e-3, "one pixel out is 0.5 px from the edge");
-    assert!((out[8] - 0.914).abs() < 0.01, "diagonal uses √2, not a chamfer of 1.5");
+    assert!(
+        (out[13] - 0.5).abs() < 1e-3,
+        "one pixel out is 0.5 px from the edge"
+    );
+    assert!(
+        (out[8] - 0.914).abs() < 0.01,
+        "diagonal uses √2, not a chamfer of 1.5"
+    );
 
     let din = dist_inside(&alpha, w, h);
     assert!(din[13] < 0.0, "outside is −0.5");
-    assert!((din[12] - 0.5).abs() < 1e-3, "a 1 px blob is half a pixel from its edge");
+    assert!(
+        (din[12] - 0.5).abs() < 1e-3,
+        "a 1 px blob is half a pixel from its edge"
+    );
 }
 
 #[test]
@@ -417,7 +431,14 @@ fn tent_blur_keeps_the_mass_and_spreads_by_size() {
     assert!(blurred[(8 * w + 14) as usize] < 1e-6, "and stops there");
     // Monotonic falloff: a tent, not a gaussian's long tail.
     let at = |dx: u32| blurred[(8 * w + 8 + dx) as usize];
-    assert!(at(0) > at(1) && at(1) > at(2) && at(2) > at(3), "{} {} {} {}", at(0), at(1), at(2), at(3));
+    assert!(
+        at(0) > at(1) && at(1) > at(2) && at(2) > at(3),
+        "{} {} {} {}",
+        at(0),
+        at(1),
+        at(2),
+        at(3)
+    );
 }
 
 #[test]
@@ -435,7 +456,11 @@ fn spread_grows_the_shape_before_it_blurs() {
     let grown = dilate(&alpha, w, h, grow);
     assert!(grown[(10 * w + 7) as usize] > 0.99, "grown 1 px out, solid");
     assert!(grown[(10 * w + 6) as usize] > 0.99, "2 px out, still solid");
-    assert_eq!(grown[(10 * w + 5) as usize], 0.0, "3 px out is beyond the spread");
+    assert_eq!(
+        grown[(10 * w + 5) as usize],
+        0.0,
+        "3 px out is beyond the spread"
+    );
     // No spread: the outline is untouched.
     let same = dilate(&alpha, w, h, 0.0);
     assert_eq!(same[(10 * w + 7) as usize], 0.0);
@@ -523,8 +548,8 @@ fn pattern_overlay_tiles_the_pattern() {
             image: RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]).unwrap(),
         }],
     };
-    let baked = crate::psd_effects::bake_with_alpha(&img, (0, 0), &[e], None, Some(&store))
-        .expect("baked");
+    let baked =
+        crate::psd_effects::bake_with_alpha(&img, (0, 0), &[e], None, Some(&store)).expect("baked");
     assert_eq!(baked.image.get_pixel(0, 0).0, [255, 0, 0, 255]);
     assert_eq!(baked.image.get_pixel(1, 0).0, [0, 255, 0, 255]);
     assert_eq!(baked.image.get_pixel(2, 0).0, [255, 0, 0, 255]);

@@ -43,7 +43,8 @@ impl qobject::Bridge {
         let Some(sample) = sample else {
             return;
         };
-        self.as_mut().set_picker_color(QString::from(sample.to_json().as_str()));
+        self.as_mut()
+            .set_picker_color(QString::from(sample.to_json().as_str()));
         {
             // Newest first, consecutive duplicates collapse into one entry.
             let mut recent = self.picker_recent.borrow_mut();
@@ -90,7 +91,8 @@ impl qobject::Bridge {
         QString::from(hex.as_str())
     }
 
-    pub fn picker_select(mut self: Pin<&mut Self>, index: i32) {        let picked = {
+    pub fn picker_select(mut self: Pin<&mut Self>, index: i32) {
+        let picked = {
             let recent = self.picker_recent.borrow();
             if index < 0 {
                 None
@@ -101,7 +103,8 @@ impl qobject::Bridge {
         let Some(sample) = picked else {
             return;
         };
-        self.as_mut().set_picker_color(QString::from(sample.to_json().as_str()));
+        self.as_mut()
+            .set_picker_color(QString::from(sample.to_json().as_str()));
         println!(
             "{{\"phase\":\"ui\",\"event\":\"picker-select\",\"index\":{index},\"hex\":\"{}\"}}",
             sample.hex()
