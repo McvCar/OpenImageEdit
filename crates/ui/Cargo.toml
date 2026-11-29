@@ -9,9 +9,13 @@ rust-version.workspace = true
 # JSON event stream. The release packager builds with --no-default-features,
 # which makes main.rs switch to windows_subsystem = "windows" (no console
 # window pops up for end users).
+# "automation": the --script= probe engine. Default builds (debug/CI/probes)
+# include it; the release packager's --no-default-features build drops it so
+# shipped binaries carry no probe/undo-bypass entry points (C2).
 [features]
-default = ["console"]
+default = ["console", "automation"]
 console = []
+automation = []
 
 [[bin]]
 name = "imageedit"

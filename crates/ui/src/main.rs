@@ -5,6 +5,7 @@
 
 pub mod bridge;
 pub mod instance;
+pub mod launch_mode;
 pub mod logging;
 pub mod rename;
 
@@ -157,8 +158,8 @@ fn main() {
     // so every document window shares one process — and therefore one layer
     // clipboard. Runs with any `--` flag (probes, scripts, selftest) opt out
     // completely, so automation can run beside the user's session.
-    let automation = args.iter().any(|a| a.starts_with("--"));
-    if !automation {
+    let launch_mode = launch_mode::LaunchMode::from_args(args.iter());
+    if !launch_mode.is_automation() {
         // Explorer multi-select passes every file to ONE process launch; hand
         // each of them off independently (a partial handoff still lets the
         // leftovers open here). Files that survive beyond the first are

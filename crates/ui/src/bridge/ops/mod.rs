@@ -17,6 +17,9 @@ pub(super) mod marks;
 pub(super) mod paint;
 pub(super) mod picker;
 pub(super) mod rename;
+// C2：脚本引擎只在 automation feature 下编译；发行 --no-default-features
+// 构建的二进制不含探针/绕过撤销的入口。
+#[cfg(feature = "automation")]
 pub(super) mod script;
 pub(super) mod selection;
 pub(super) mod settings;

@@ -19,18 +19,24 @@ impl qobject::Bridge {
     }
 
     /// 执行 `--script-after-paint` 的待跑脚本（QML `Timer` 到点调用）。
+    /// C2：发行 --no-default-features 构建里脚本引擎不存在，此处空操作。
     pub fn run_pending_script(mut self: Pin<&mut Self>) {
-        let pending = self.pending_script().to_string();
-        if pending.is_empty() {
-            return;
+        #[cfg(feature = "automation")]
+        {
+            let pending = self.pending_script().to_string();
+            if pending.is_empty() {
+                return;
+            }
+            self.as_mut().set_pending_script(QString::default());
+            self.as_mut().set_script_delay_ms(-1);
+            crate::emit!(
+                "{{\"phase\":\"ui\",\"event\":\"script-deferred-run\",\"ops\":\"{}\"}}",
+                pending.replace('"', "'")
+            );
+            self.as_mut().run_script(&pending);
         }
-        self.as_mut().set_pending_script(QString::default());
-        self.as_mut().set_script_delay_ms(-1);
-        crate::emit!(
-            "{{\"phase\":\"ui\",\"event\":\"script-deferred-run\",\"ops\":\"{}\"}}",
-            pending.replace('"', "'")
-        );
-        self.as_mut().run_script(&pending);
+        #[cfg(not(feature = "automation"))]
+        let _ = &mut self;
     }
 
     pub fn mark(self: Pin<&mut Self>, name: &QString) {

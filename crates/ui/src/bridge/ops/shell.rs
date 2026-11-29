@@ -29,7 +29,7 @@ impl qobject::Bridge {
         // synchronously because the script ops right after expect a loaded
         // document. Plain double-click runs decode in the background so a
         // huge image never blocks the window from showing up.
-        let automation = std::env::args().any(|a| a.starts_with("--"));
+        let automation = crate::launch_mode::current().is_automation();
         if automation {
             self.as_mut().load_path_sync(Path::new(&file));
         } else {
@@ -47,7 +47,10 @@ impl qobject::Bridge {
                 .set_pending_script(QString::from(deferred.as_str()));
             self.as_mut().set_script_delay_ms(delay.max(0));
         } else if let Some(script) = script {
+            #[cfg(feature = "automation")]
             self.as_mut().run_script(&script);
+            #[cfg(not(feature = "automation"))]
+            let _ = script;
         }
     }
 
