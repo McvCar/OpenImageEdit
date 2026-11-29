@@ -57,6 +57,9 @@ pub(crate) type CachedScaled = (u32, u32, Arc<RgbaImage>);
 pub struct PreviewComposer {
     pub(crate) epoch: u64,
     pub(crate) target: (u32, u32),
+    /// 背景层是否含透明像素（挖洞 / 本身透明）。有洞时分数缩放档才给图层
+    /// 多克隆 1px 盖住洞的分数边界；无洞时不加，保持内容严格贴合选中框。
+    pub(crate) base_has_hole: bool,
     pub(crate) base: Option<CachedScaled>,
     pub(crate) layers: Vec<Option<CachedScaled>>,
     /// 每个有图层蒙版的层的预览尺度覆盖率（乘数），按 (ox, oy, w, h) 缓存。
@@ -97,6 +100,7 @@ impl PreviewComposer {
         Self {
             epoch: u64::MAX,
             target: (0, 0),
+            base_has_hole: false,
             base: None,
             layers: Vec::new(),
             masks: Vec::new(),
@@ -132,6 +136,19 @@ impl PreviewComposer {
         if (self.epoch, self.target.0, self.target.1) != key {
             self.epoch = doc.edit_epoch;
             self.target = (target.width, target.height);
+            // 背景是否「有洞」=既有不透明像素又有透明像素。全透明背景
+            //（透明底 PSD/PNG，如纯图层文档）的透明是正常状态、不是洞，
+            // 不该盖；只有从大面积不透明图上挖出的局部透明区才需要 seal
+            // 补住降采样后的分数边界。扫描 O(像素)，只在 edit_epoch 变化时
+            // 做一次（挖洞 / 撤销都会 bump epoch）。
+            let mut has_opaque = false;
+            let mut has_transparent = false;
+            for px in doc.base_image().as_raw().chunks_exact(4) {
+                if px[3] == 255 { has_opaque = true; }
+                else { has_transparent = true; }
+                if has_opaque && has_transparent { break; }
+            }
+            self.base_has_hole = has_opaque && has_transparent;
             self.base = None;
             self.layers = vec![None; doc.layers.len()];
             self.masks = vec![None; doc.layers.len()];

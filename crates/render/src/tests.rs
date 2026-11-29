@@ -203,13 +203,14 @@ fn content_alpha_bbox_matches_cover_box_at_20pct() {
     let (bx, by, bw, bh) = PreviewComposer::preview_dst((101, 93), (560, 400), s, s);
     assert_eq!((x0 as i32, y0 as i32), (bx, by),
                "内容起点必须等于覆盖框起点（QML 框同口径）");
-    // ★分数缩放档位图在右/下多克隆 1px 盖住挖洞的分数边界（消除放大后的
-    // 「四边空白线」），所以内容末像素 = 覆盖框终点 + seal_extra(=1)。
-    // 起点不变、宽度仍恒定，选中框/呼吸语义不受影响。
-    let (ex, ey) = PreviewComposer::seal_extra(s, s);
+    // 该测试背景是 RgbaImage::new（全透明）→ 没有「不透明图上的挖洞」，
+    // base_has_hole=false → seal=0，内容严格贴合覆盖框（原有契约不变）。
+    // 只有从大面积不透明图上挖洞（用户 56% 场景）才 +1 盖住分数边界。
+    let (ex, ey) = PreviewComposer::seal_extra(s, s, false);
+    assert_eq!((ex, ey), (0, 0));
     assert_eq!((x1 as i32, y1 as i32),
                (bx + bw as i32 - 1 + ex as i32, by + bh as i32 - 1 + ey as i32),
-               "内容末像素应填满到覆盖框终点+盖洞余量-1");
+               "内容末像素必须严格贴合覆盖框终点-1");
 }
 
 #[test]

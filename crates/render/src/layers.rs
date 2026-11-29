@@ -303,7 +303,7 @@ impl super::PreviewComposer {
         sy: f64,
     ) -> Arc<RgbaImage> {
         let (cw, ch, pad_l, pad_t) = content;
-        let (ex, ey) = Self::seal_extra(sx, sy);
+        let (ex, ey) = Self::seal_extra(sx, sy, self.base_has_hole);
         // 位图缓冲比覆盖框多 1 列/行（分数档），克隆边缘盖住洞缝。蒙版/样式
         // 采样仍用原覆盖框 nw/nh（见 blend 里的 clamp），口径不变。
         let bw = nw + ex;
@@ -330,8 +330,14 @@ impl super::PreviewComposer {
     /// 在 frac(off*s)+frac(size*s)>1 时比洞少最后 1 列/行 —— 那 1 列透出
     /// 棋盘格，就是用户 56% 档剪出块放回后放大看到的「四边空白线」。
     /// 分数档恒 +1（宽度恒定、只依赖比例，1:1 整数倍不加以保逐像素一致）。
-    pub(crate) fn seal_extra(sx: f64, sy: f64) -> (u32, u32) {
+    pub(crate) fn seal_extra(sx: f64, sy: f64, base_has_hole: bool) -> (u32, u32) {
         const EPS: f64 = 1e-6;
+        // ★只有背景真的「有洞」（大面积不透明图上的局部挖空）时才需要盖洞；
+        // 全透明背景（透明底文档）的透明是正常状态，加这 1px 只会让内容
+        // alpha bbox 比选中框大一圈（20% 探针 FAIL），没有任何收益。
+        if !base_has_hole {
+            return (0, 0);
+        }
         let ex = if (sx - sx.round()).abs() > EPS { 1 } else { 0 };
         let ey = if (sy - sy.round()).abs() > EPS { 1 } else { 0 };
         (ex, ey)
