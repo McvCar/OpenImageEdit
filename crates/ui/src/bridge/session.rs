@@ -1580,14 +1580,14 @@ impl Session {
         let prof_t0 = Instant::now();
         let canvas = self.doc.canvas;
         let display = display_size(canvas, self.zoom, dpr);
-        let target = preview_target(display, canvas, dpr);
-        // 拖动中的实时预览可以先用小图顶上：QML 会把它拉到 display 尺寸，
-        // 松手那一帧再按原分辨率重画。合成/编码/写盘的开销都随像素数线性
-        // 下降，这是让旋转跟手最划算的一刀。
-        let target = match self.transform.as_ref().and_then(|t| t.cap()) {
-            Some(cap) => capped(target, cap),
-            None => target,
+        // B2：CPU 预览与 GPU 纹理烘焙消费同一个 FrameRequest（target /
+        // 长边钳制口径统一在 render::FrameRequest，内部仍是 A1 的 ViewTransform）。
+        // 拖动中的实时预览先用小图顶上，松手帧再按原分辨率重画。
+        let request = match self.transform.as_ref().and_then(|t| t.cap()) {
+            Some(cap) => render::FrameRequest::live(canvas, display, dpr, cap),
+            None => render::FrameRequest::settled(canvas, display, dpr),
         };
+        let target = request.target();
         if target.pixels() == 0 {
             return Err("empty canvas".into());
         }
@@ -2123,7 +2123,7 @@ impl Session {
         // ★拖动纹理按 canvas 分辨率烘（不按物理像素）：高倍缩放下避免内存
         //   爆炸和起手上采样延迟。白线由 aa96240 的 alpha 硬切 + QML nearest
         //   保证，不依赖物理像素烘。
-        let target = gpu_texture_target(canvas, display, dpr);
+        let target = render::FrameRequest::settled(canvas, display, dpr).target();
         if target.pixels() == 0 {
             return false;
         }
@@ -2407,7 +2407,7 @@ impl Session {
         // ★同 `gpu_begin`：显示尺寸取 QML 的实际比例，不用 zoom 重算。
         let display = display_from_scale(canvas, disp_scale, self.zoom, dpr);
         // ★同 `gpu_begin`：拖动纹理按 canvas 分辨率烘。
-        let target = gpu_texture_target(canvas, display, dpr);
+        let target = render::FrameRequest::settled(canvas, display, dpr).target();
         if target.pixels() == 0 {
             return false;
         }
@@ -2576,11 +2576,12 @@ impl Session {
             //   sx 取烘焙时的 target/canvas（与 composer::prepare 同一口径）；
             //   preview_target 有 canvas / 边缘 cap，不能直接用 disp_scale×dpr。
             let canvas = self.doc.canvas;
-            let target = gpu_texture_target(
+            let target = render::FrameRequest::settled(
                 canvas,
                 display_from_scale(canvas, disp_scale, self.zoom, dpr),
                 dpr,
-            );
+            )
+            .target();
             let (sx, sy) = (
                 if canvas.width > 0 {
                     target.width as f64 / canvas.width as f64
