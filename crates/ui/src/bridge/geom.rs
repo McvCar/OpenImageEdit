@@ -11,17 +11,9 @@ use super::*;
 /// at 1.0 (fit never zooms past 100%). At dpr = 1 this is exactly the old
 /// `viewport / canvas`, so 100%-scaling displays are unchanged.
 pub(in crate::bridge) fn fit_zoom(canvas: Size, viewport: Size, dpr: f64) -> f64 {
-    let dpr = if dpr.is_finite() && dpr > 0.0 {
-        dpr
-    } else {
-        1.0
-    };
-    if canvas.pixels() == 0 || viewport.pixels() == 0 {
-        return 1.0;
-    }
-    let sx = (viewport.width as f64 * dpr) / canvas.width as f64;
-    let sy = (viewport.height as f64 * dpr) / canvas.height as f64;
-    sx.min(sy).min(1.0)
+    // A1: single source of truth lives in core::ViewTransform. This wrapper
+    // keeps the existing call sites (and their tests) unchanged.
+    ViewTransform::fit_zoom(canvas, viewport, dpr)
 }
 
 /// On-screen (logical) size of the image at a given zoom.
@@ -33,17 +25,8 @@ pub(in crate::bridge) fn fit_zoom(canvas: Size, viewport: Size, dpr: f64) -> f64
 /// the old bare `canvas × zoom`) is what keeps 100% from being 25% larger than
 /// Photos on a 125%-scaled display. At dpr = 1 this is unchanged.
 pub(in crate::bridge) fn display_size(canvas: Size, zoom: f64, dpr: f64) -> Size {
-    let dpr = if dpr.is_finite() && dpr > 0.0 {
-        dpr
-    } else {
-        1.0
-    };
-    Size::new(
-        ((canvas.width as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
-            as u32,
-        ((canvas.height as f64 * zoom / dpr).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
-            as u32,
-    )
+    // A1: delegate to core::ViewTransform (formula copied verbatim there).
+    ViewTransform::new(canvas, zoom, dpr).display_size()
 }
 
 /// Two display sizes that differ by at most 2px on each axis are treated as
@@ -73,27 +56,8 @@ pub(in crate::bridge) fn size_close(a: Size, b: Size) -> bool {
 ///  2. [`MAX_PREVIEW_EDGE`] (physical) bounds memory/composite cost for giant
 ///     canvases and high-DPI displays.
 pub(in crate::bridge) fn preview_target(display: Size, canvas: Size, dpr: f64) -> Size {
-    let dpr = if dpr.is_finite() && dpr > 0.0 {
-        dpr
-    } else {
-        1.0
-    };
-    // Physical pixels the Image will be drawn at.
-    let physical = Size::new(
-        ((display.width as f64 * dpr).round() as u64).max(1) as u32,
-        ((display.height as f64 * dpr).round() as u64).max(1) as u32,
-    );
-    // Cap at the document's native resolution (the real detail limit).
-    let mut w = physical.width.min(canvas.width).max(1);
-    let mut h = physical.height.min(canvas.height).max(1);
-    // Cap at the physical memory limit for giant canvases / high DPI.
-    let longest = w.max(h);
-    if longest > MAX_PREVIEW_EDGE {
-        let scale = MAX_PREVIEW_EDGE as f64 / longest as f64;
-        w = ((w as f64 * scale).round() as u32).max(1);
-        h = ((h as f64 * scale).round() as u32).max(1);
-    }
-    Size::new(w, h)
+    // A1: delegate to core::ViewTransform (formula copied verbatim there).
+    ViewTransform::preview_target_for(display, canvas, dpr)
 }
 
 /// 单层 GPU 拖动/方向键帧里，活动层纹理相对起手位置的 QML 逻辑位移。

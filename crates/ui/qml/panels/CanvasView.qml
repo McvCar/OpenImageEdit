@@ -1,5 +1,7 @@
 import QtQuick
 import com.imageedit
+// A1: view-math single entry point (mirrors core::ViewTransform).
+import "../js/geometry.js" as Geometry
 
 Flickable {
     id: view
@@ -86,23 +88,23 @@ Flickable {
     readonly property real fitScalePreview: {
         if (!bridge.fit_mode || bridge.image_width <= 0 || bridge.image_height <= 0)
             return 0
-        return Math.min(width * dpr / bridge.image_width,
-                        height * dpr / bridge.image_height, 1.0)
+        return Geometry.fitZoom(bridge.image_width, bridge.image_height, width, height, dpr)
     }
     // 画布当前应当显示的尺寸：待渲染期间用预测值，其余用 bridge 的真值。
     // 缩放手势的预测优先（fit 已被 zoom_by 置 false）。
+    // ★尺寸公式统一走 Geometry.displaySize（view.rs 的镜像），不再各自 round。
     readonly property real shownWidth: {
         if (zoomPending && predictedZoom > 0)
-            return Math.max(1, Math.round(bridge.image_width * predictedZoom / dpr))
+            return Geometry.displaySize(bridge.image_width, bridge.image_height, predictedZoom, dpr).w
         if (viewportPending && fitScalePreview > 0)
-            return Math.max(1, Math.round(bridge.image_width * fitScalePreview / dpr))
+            return Geometry.displaySize(bridge.image_width, bridge.image_height, fitScalePreview, dpr).w
         return Math.max(1, bridge.display_width)
     }
     readonly property real shownHeight: {
         if (zoomPending && predictedZoom > 0)
-            return Math.max(1, Math.round(bridge.image_height * predictedZoom / dpr))
+            return Geometry.displaySize(bridge.image_width, bridge.image_height, predictedZoom, dpr).h
         if (viewportPending && fitScalePreview > 0)
-            return Math.max(1, Math.round(bridge.image_height * fitScalePreview / dpr))
+            return Geometry.displaySize(bridge.image_width, bridge.image_height, fitScalePreview, dpr).h
         return Math.max(1, bridge.display_height)
     }
 

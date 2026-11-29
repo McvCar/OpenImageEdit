@@ -3972,15 +3972,14 @@ Timer {
         try {
             const b = root.selLayerBox
             const s = root.toDispScale()
-            // boxpx 用「固定宽覆盖框」口径：floor 起点 + ceil(size*s)
-            // 恒定宽，与 render::preview_dst、SelectionViz::coverBox 完全
-            // 一致。宽不含 offset 小数，方向键左右横跳时整块刚性平移，
-            // 探针量到的框 == 内容 alpha bbox。
-            const E = 1e-6
-            const cbx = b ? Math.floor(b.x * s + E) : 0
-            const cby = b ? Math.floor(b.y * s + E) : 0
-            const cbw = b ? Math.max(1, Math.ceil(b.w * s)) : 0
-            const cbh = b ? Math.max(1, Math.ceil(b.h * s)) : 0
+            // A1: 覆盖框统一走 Geometry.coverBox（与 render::preview_dst、
+            // core::ViewTransform::coverage_rect 完全同口径）。探针量到的框
+            // == 内容 alpha bbox。
+            const box = Geometry.coverBox(b, s)
+            const cbx = box ? box.x : 0
+            const cby = box ? box.y : 0
+            const cbw = box ? box.w : 0
+            const cbh = box ? box.h : 0
             bridge.mark("GEOM pw=" + String(view.previewImage.width)
                         + " dpr=" + String(root.dpr)
                         + " disp=" + String(s)

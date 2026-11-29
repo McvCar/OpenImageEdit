@@ -14,7 +14,7 @@ use decode::{
 use editcore::{
     adjust_json, Adjust, AdjustTarget, BoundsSolve, Document, EditOp, Field, Histogram, Layer,
     LayerTransform, Mark, MarkKind, PickedColor, QuickSelectOptions, Rect, ReferencePoint, SelOps,
-    SelectionMask, SelectionState, Size, Transform, WandOptions,
+    SelectionMask, SelectionState, Size, Transform, ViewTransform, WandOptions,
 };
 use image::RgbaImage;
 

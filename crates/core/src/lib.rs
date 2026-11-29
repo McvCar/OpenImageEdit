@@ -26,6 +26,7 @@ mod retouch;
 mod selection;
 pub mod snap;
 mod transform;
+pub mod view;
 
 pub(crate) use document::DocumentSnapshot;
 pub use document::{Document, PsdGroupSeed, PsdLayerSeed};
@@ -55,6 +56,7 @@ pub use transform::{
     rotate_image, rotate_image_hq, rotate_into, rotate_into_centered, rotated_aabb_size,
     rotated_box_size, round_center, sample_affine, Transform,
 };
+pub use view::{valid_dpr, ViewTransform, MAX_DISPLAY_EDGE, MAX_PREVIEW_EDGE};
 
 // Cross-module private helpers (kept `pub(crate)` + re-exported so each
 // sibling module's `use super::*` can call them without naming the path).

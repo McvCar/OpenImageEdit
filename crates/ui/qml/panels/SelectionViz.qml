@@ -1,5 +1,7 @@
 import QtQuick
 import com.imageedit
+// A1: view-math single entry point (mirrors core::ViewTransform).
+import "../js/geometry.js" as Geometry
 
 Item {
     id: selectionViz
@@ -40,22 +42,10 @@ Item {
     //   虚线框 / 放手后整体微微缩放」。框改用同一口径，才始终紧贴内容。
     //   dpr=1 时 preview 显示像素 == target 网格；高 DPI 时 s 已含 1/dpr，
     //   floor/ceil 在显示像素上仍与内容一致（内容也按 target 落点再缩放显示）。
-    function coverBox(b, s) {
-        if (b === null || !(s > 0))
-            return null
-        const E = 1e-6
-        const x0 = Math.floor(b.x * s + E)
-        const y0 = Math.floor(b.y * s + E)
-        // ★宽/高必须**恒定**（只依赖 size×比例），与 render::preview_dst
-        //   完全同口径。旧写法 ceil((x+w)*s)-floor(x*s) = ceil(f+w*s)，
-        //   f=frac(x*s) 随方向键左右横跳 → 只有右边缘伸缩 1px（用户视频
-        //   「右边多一个像素、左边完全不动」）。固定宽度 ceil(size*s) 后
-        //   整块刚性平移；盖洞靠 render::resize_padded 克隆边缘补到框边界，
-        //   不靠加宽覆盖框（加宽会稀释蒙版采样分母、破坏 1:1 逐像素一致）。
-        const w = Math.max(1, Math.ceil(b.w * s))
-        const h = Math.max(1, Math.ceil(b.h * s))
-        return { x: x0, y: y0, w: w, h: h }
-    }
+    // A1: 覆盖框公式已收口到 Geometry.coverBox（与 core::ViewTransform::
+    // coverage_rect / render::preview_dst 同口径）。★宽高恒定 ceil(size*s)、
+    // 不掺 offset 小数 —— 这是「右边多 1px、左边不动」历史 bug 的修复，勿改。
+    function coverBox(b, s) { return Geometry.coverBox(b, s) }
     readonly property var layerCoverBox: coverBox(host.selLayerBox, host.toDispScale())
 
     function resizedSelBox(r, role, dx, dy) {
@@ -180,8 +170,9 @@ Item {
                 //   round(v*dpr) 落在整数设备像素，描边正好吃满一行。
                 //   dpr：1 逻辑像素在 125% 屏上 = 1.25 设备像素，线宽取 1/dpr。
                 const dpr = host.dpr > 0 ? host.dpr : 1
+                // A1: 对齐到设备像素边界的公式收口到 Geometry.snapRound。
                 function snapDev(v) {
-                    return Math.round(v * dpr) / dpr
+                    return Geometry.snapRound(v, dpr)
                 }
                 // PS 的蚂蚁线 = 白底 + 黑虚线：白段在黑底照片上可见，黑段
                 // 在白底照片上可见。**先**铺白实线，再叠黑虚线（顺序反了

@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 
-use editcore::{Adjust, AdjustTarget, Document, Layer, LayerContent, LayerMask, Size};
+use editcore::{
+    Adjust, AdjustTarget, Document, Layer, LayerContent, LayerMask, Size, ViewTransform,
+};
 
 use crate::scale::{crop_region, resize_to};
 
@@ -241,9 +243,9 @@ impl super::PreviewComposer {
         //   幅图 resize 到它会让内容整体拉伸 1%~3%，且溢出按精确坐标画的
         //   选中虚线框。真实内容尺寸由 `preview_content_size` (round) 给出，
         //   `scaled_layer` 按真实尺寸缩放后再把边缘像素 pad 到覆盖框。
-        const EPS: f64 = 1e-6;
-        let x0 = (offset.0 as f64 * sx + EPS).floor();
-        let y0 = (offset.1 as f64 * sy + EPS).floor();
+        // A1: single source of truth is core::ViewTransform::coverage_rect —
+        // the formula (floor start / ceil CONSTANT width) is copied there
+        // verbatim. Keep the historical rationale below so nobody "fixes" it.
         // ★★覆盖框宽度必须**恒定**，只依赖 (size, 比例)，绝不能掺入 offset
         //   的小数部分。旧写法 `ceil((offset+size)*s) - floor(offset*s)` =
         //   `ceil(f + size*s)`（f = frac(offset*s)），f 随方向键左右横跳时
@@ -251,13 +253,9 @@ impl super::PreviewComposer {
         //   伸缩 1px —— 用户视频里「右边多一个像素、左边完全不动」的精确
         //   成因。改成固定宽度后，左右边缘同步随 floor(offset*s) 平移：
         //   offset 走到下一个整数显示像素时整块一起动，绝不单边呼吸。
-        //   宽度取 ceil(size*s) —— 恒定，只依赖 (size, 比例)，不掺入 f。
-        //   1:1/整数倍下 f=0，这与原公式相等，逐像素一致；分数倍下起点
-        //   floor(offset*s) 与固定宽一起构成刚性框，左右边缘同步平移。
         //   盖洞靠 resize_padded 把内容克隆边缘补到框边界，不靠额外加宽。
-        let w = ((size.0 as f64 * sx).ceil() as i32).max(1) as u32;
-        let h = ((size.1 as f64 * sy).ceil() as i32).max(1) as u32;
-        (x0 as i32, y0 as i32, w, h)
+        let r = ViewTransform::coverage_rect(offset, size, sx, sy);
+        (r.x, r.y, r.width, r.height)
     }
 
     /// 图层内容的真实预览几何：`(cw, ch, pad_l, pad_t)`。
