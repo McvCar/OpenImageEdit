@@ -165,3 +165,29 @@ function Invoke-GuardedCargo {
     return Invoke-GuardedProcess -Label $Label -FilePath $cargo -Arguments $CargoArgs `
         -IntervalSec $IntervalSec -StallMinutes $StallMinutes
 }
+
+# Security minifilters on this machine intermittently refuse to let a freshly
+# written build-script exe run (cargo reports "could not execute process ...
+# (never executed)" + "Access is denied / os error 5"). The file is fine; the
+# AV scanner just had it locked at that instant. A retry succeeds once the
+# scan finishes, so wrap the guarded build with a bounded retry loop. Only
+# retries on that specific signature - real compile errors fail immediately.
+function Invoke-GuardedCargoRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][string[]]$CargoArgs,
+        [int]$IntervalSec = 60,
+        [int]$StallMinutes = 5,
+        [int]$MaxAttempts = 3
+    )
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        $r = Invoke-GuardedCargo -Label $Label -CargoArgs $CargoArgs `
+            -IntervalSec $IntervalSec -StallMinutes $StallMinutes
+        if ($r.ExitCode -eq 0) { return $r }
+        $avDenied = $r.Output -match 'os error 5|Access is denied|拒绝访问|never executed'
+        if (-not $avDenied -or $attempt -eq $MaxAttempts) { return $r }
+        Write-Host ("==> [{0}] transient AV/access-denied on build script, retry {1}/{2}" -f `
+            $Label, ($attempt + 1), $MaxAttempts) -ForegroundColor Yellow
+        Start-Sleep -Seconds 5
+    }
+}

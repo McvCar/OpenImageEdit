@@ -110,7 +110,7 @@ $benchDir = Join-Path $repoRoot 'bench-data'
 $sample = Join-Path $benchDir 'small-1600x1200.jpg'
 
 if (-not $SkipBuild) {
-    $r = Invoke-GuardedCargo -Label 'workspace' `
+    $r = Invoke-GuardedCargoRetry -Label 'workspace' `
         -CargoArgs @('build', '--release', '--workspace', '--exclude', 'imageedit-ui') `
         -IntervalSec $WatchIntervalSec -StallMinutes $StallMinutes
     if ($r.ExitCode -ne 0) { throw "cargo build failed`n$($r.Tail)" }
@@ -120,7 +120,7 @@ if (-not $SkipBuild) {
     # imageedit-ui is excluded from the loop above on purpose: the console
     # variant is never packaged, and building it just to throw it away adds
     # a whole second ui compile + link to every package run.
-    $r = Invoke-GuardedCargo -Label 'ui' `
+    $r = Invoke-GuardedCargoRetry -Label 'ui' `
         -CargoArgs @('build', '--release', '-p', 'imageedit-ui', '--no-default-features') `
         -IntervalSec $WatchIntervalSec -StallMinutes $StallMinutes
     if ($r.ExitCode -ne 0) { throw "cargo build failed`n$($r.Tail)" }
@@ -145,7 +145,7 @@ Copy-Item (Join-Path $targetRoot 'release\imageedit.exe') $distDir
 # (Explorer silently drops the handler when LoadLibrary fails). Pure Rust,
 # no C++ objects, so /MT is conflict-free here.
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
-$thumb = Invoke-GuardedCargo -Label 'thumbnail' `
+$thumb = Invoke-GuardedCargoRetry -Label 'thumbnail' `
     -CargoArgs @('build', '-p', 'imageedit-thumbnail', '--profile', 'thumb') `
     -IntervalSec $WatchIntervalSec -StallMinutes $StallMinutes
 [Environment]::SetEnvironmentVariable('RUSTFLAGS', $null, 'Process')
