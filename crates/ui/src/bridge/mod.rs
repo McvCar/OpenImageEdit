@@ -26,12 +26,14 @@ mod ops;
 mod paths;
 mod prewarm;
 mod session;
+mod temp_frames;
 pub(in crate::bridge) use config::*;
 pub(in crate::bridge) use geom::*;
 pub(in crate::bridge) use json::*;
 pub(in crate::bridge) use meminfo as mem;
 pub(in crate::bridge) use paths::*;
 pub(in crate::bridge) use session::*;
+pub(in crate::bridge) use temp_frames::TempFrameStore;
 
 /// Kick off the decode of the first file before the window exists, so the
 /// decode overlaps Qt/QML start-up instead of following it. See the module

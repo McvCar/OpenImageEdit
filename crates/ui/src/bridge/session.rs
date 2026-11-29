@@ -453,41 +453,14 @@ pub(in crate::bridge) enum PsdLayerMsg {
 /// （预览帧共用 render_count，GPU 批次 tag 是 3/6/9…），所以按 id 全清
 /// 而不是猜 tag。写新文件成功后调用并保留当前 3 个，旧 URL 即将被替换。
 fn clean_gpu_temp(id: u32, keep: &[PathBuf]) {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
-        return;
-    };
-    let prefix = format!("imageedit-gpu-{id}-");
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(&prefix)
-            && name.ends_with(".bmp")
-            && !keep.iter().any(|k| {
-                k.file_name()
-                    .map(|n| n.to_string_lossy() == name)
-                    .unwrap_or(false)
-            })
-        {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    TempFrameStore::new(id).retire_gpu(keep);
 }
 
 /// 会话首帧时清掉**上一次进程**用同一个 sid 残留的旧预览 BMP。
 /// 预览环形清理按 `render_count - keep` 删，sid 复用后旧的高编号文件
 /// （如 preview-0-42）永远落在当前 count 之前，删不到 → 历史残留堆积。
 fn clean_stale_preview_temp(id: u32) {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
-        return;
-    };
-    let prefix = format!("imageedit-preview-{id}-");
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(&prefix) && name.ends_with(".bmp") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    TempFrameStore::new(id).clear_stale_preview();
 }
 
 /// 合成器输出的预乘 alpha → straight。全不透明时预乘 == 直通，直接把
@@ -1801,32 +1774,14 @@ impl Session {
         let bytes = encode(&straight, Format::Bmp, 90).map_err(|e| e.to_string())?;
         let encode_ms = prof_t0.elapsed().as_millis();
         self.render_count = self.render_count.wrapping_add(1);
-        let path = std::env::temp_dir().join(format!(
-            "imageedit-preview-{}-{}.bmp",
-            self.id, self.render_count
-        ));
+        // B0 降级：文件名生成 / 环形预算 / 删除守卫统一由 TempFrameStore 负责。
+        // 守卫：新帧**先写盘成功**、下面 retire 才删旧帧（Qt 异步解码先拿 URL
+        // 后开文件，删早了会 decode-failed 冻屏）。预算 96MB / 3~32 帧。
+        let store = TempFrameStore::new(self.id);
+        let path = store.preview_path(self.render_count);
         let frame_bytes = bytes.len();
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        // 环形保留 N 帧再删 —— 双缓冲最多引用最近两帧，但 Qt 的异步解码是
-        // 「先拿 URL、稍后才打开文件」：拖动帧密集（60ms/帧）时删到 3 帧前
-        // 只剩 ~180ms 余量，赶上一次慢解码就会 decode-failed，那一侧槽位
-        // 从此卡死（画面停在旧帧）。
-        //
-        // ★11-08：原来固定 12 帧，大预览（4K 全幅 BMP 每张 30MB+）与拖动
-        //   帧率一起会把「解码比删除慢」的窗口放大。改成按体积取帧数：
-        //   总占用压在 ~96MB 以内，小帧（360p ≈ 450KB）能留 32 帧 ≈ 2s，
-        //   大帧至少留 3 帧（够双缓冲 + 一次在途解码）。同步解码兜底
-        //   （CanvasView.pulse）可能比预取更晚才去开文件，这个余量要留够。
-        let keep = if frame_bytes == 0 {
-            3
-        } else {
-            (96 * 1024 * 1024 / frame_bytes).clamp(3, 32)
-        };
-        if let Some(old) = self.render_count.checked_sub(keep as u32) {
-            let stale =
-                std::env::temp_dir().join(format!("imageedit-preview-{}-{}.bmp", self.id, old));
-            let _ = std::fs::remove_file(stale);
-        }
+        store.retire_preview(self.render_count, store.preview_keep(frame_bytes));
         crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"render-profile\",\"composite\":{},\"encode\":{},\"write\":{},\"target\":\"{}x{}\"}}",
             composite_ms,
@@ -2319,9 +2274,9 @@ impl Session {
         };
         self.render_count = self.render_count.wrapping_add(1);
         let tag = self.render_count;
-        let ps = std::env::temp_dir().join(format!("imageedit-gpu-{}-s-{tag}.bmp", self.id));
-        let pa = std::env::temp_dir().join(format!("imageedit-gpu-{}-a-{tag}.bmp", self.id));
-        let po = std::env::temp_dir().join(format!("imageedit-gpu-{}-o-{tag}.bmp", self.id));
+        let ps = TempFrameStore::new(self.id).gpu_path('s', tag);
+        let pa = TempFrameStore::new(self.id).gpu_path('a', tag);
+        let po = TempFrameStore::new(self.id).gpu_path('o', tag);
         if std::fs::write(&ps, bytes_s).is_err()
             || std::fs::write(&pa, bytes_a).is_err()
             || std::fs::write(&po, bytes_o).is_err()
@@ -2520,9 +2475,9 @@ impl Session {
         };
         self.render_count = self.render_count.wrapping_add(1);
         let tag = self.render_count;
-        let ps = std::env::temp_dir().join(format!("imageedit-gpu-{}-s-{tag}.bmp", self.id));
-        let pa = std::env::temp_dir().join(format!("imageedit-gpu-{}-a-{tag}.bmp", self.id));
-        let po = std::env::temp_dir().join(format!("imageedit-gpu-{}-o-{tag}.bmp", self.id));
+        let ps = TempFrameStore::new(self.id).gpu_path('s', tag);
+        let pa = TempFrameStore::new(self.id).gpu_path('a', tag);
+        let po = TempFrameStore::new(self.id).gpu_path('o', tag);
         if std::fs::write(&ps, bytes_s).is_err()
             || std::fs::write(&pa, bytes_a).is_err()
             || std::fs::write(&po, bytes_o).is_err()
