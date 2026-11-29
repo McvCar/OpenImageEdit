@@ -68,6 +68,7 @@ fn main() {
     // qml/js/ 下。
     .qrc_resources([
         "qml/js/geometry.js",
+        "qml/js/typed.js",
         "qml/js/layers.js",
         "qml/js/marks.js",
         "qml/js/adjust.js",

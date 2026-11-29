@@ -1,13 +1,9 @@
 // 图层纯函数（阶段 4 从 EditorContent 迁出）。
+.import "typed.js" as Typed
 
 function parseLayers(s) {
-    if (!s)
-        return []
-    try {
-        return JSON.parse(s)
-    } catch (e) {
-        return []
-    }
+    // A3：数组型 JSON 走统一的 Typed 校验（字段名保持不变，零回归）。
+    return Typed.parseArray("layers", s)
 }
 
 function isLocked(item) {

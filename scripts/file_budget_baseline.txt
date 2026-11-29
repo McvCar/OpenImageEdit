@@ -23,8 +23,8 @@ crates/ui/src/bridge/ops/document.rs 1264
 crates/ui/src/bridge/ops/layer_cmds.rs 1086
 crates/ui/src/bridge/ops/layers.rs 1228
 crates/ui/src/bridge/ops/paint.rs 1037
-crates/ui/src/bridge/ops/script.rs 2295
+crates/ui/src/bridge/ops/script.rs 2304
 crates/ui/src/bridge/ops/transform.rs 1155
-crates/ui/src/bridge/session.rs 2973
+crates/ui/src/bridge/session.rs 3002
 vendor/psd/src/effects.rs 1110
 vendor/psd/src/sections/layer_and_mask_information_section/mod.rs 839

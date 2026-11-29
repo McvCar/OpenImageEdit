@@ -265,52 +265,73 @@ impl Session {
     }
 
     /// 统一会话的诊断快照（给 `transform_state` 探针 / `--probe-session`）。
+    /// A3：字段逐字保持原样，改由 serde 生成，避免手拼漏字段 / 引号错。
     pub(in crate::bridge) fn transform_state_json(&self) -> String {
-        let diag = format!(
-            r#""gpu":{},"skipped":{},"guides":{},"gesture":{},"mods":{}"#,
-            self.gpu_live,
-            self.full_composites,
-            self.snap.guides.len(),
-            self.gesture,
-            self.mods
-        );
-        match self.transform.as_ref() {
-            None => format!(r#"{{"active":false,{diag}}}"#),
+        let base = TransformState {
+            active: false,
+            kind: None,
+            index: None,
+            special: None,
+            cap: None,
+            gpu: self.gpu_live,
+            skipped: self.full_composites as u64,
+            guides: self.snap.guides.len(),
+            gesture: self.gesture,
+            mods: self.mods,
+            start: None,
+            last: None,
+            to: None,
+            offset: None,
+            flip: None,
+            base: None,
+            delta: None,
+            frame: None,
+            token: None,
+            bkind: None,
+            count: None,
+            box_: None,
+            angle: None,
+            live: None,
+        };
+        let state = match self.transform.as_ref() {
+            None => base,
             Some(ts) => {
-                let extra = match ts {
-                    TransformSession::Move { start, last, .. } => format!(
-                        r#""start":[{},{}],"last":[{},{}]"#,
-                        start.0, start.1, last.0, last.1
-                    ),
-                    TransformSession::Scale(ls) => format!(
-                        r#""to":[{},{}],"offset":[{},{}],"flip":[{},{}]"#,
-                        ls.to.width, ls.to.height, ls.offset.0, ls.offset.1, ls.flip.0, ls.flip.1
-                    ),
-                    TransformSession::Rotate { live, frame, .. } => format!(
-                        r#""base":{:.2},"delta":{:.2},"frame":{},"token":{}"#,
-                        live.base_degrees,
-                        live.last_delta,
-                        frame.is_some(),
-                        live.token
-                    ),
-                    TransformSession::Batch(b) => format!(
-                        r#""bkind":{},"count":{},"box":[{:.2},{:.2},{:.2},{:.2}],"angle":{:.2},"live":{}"#,
-                        b.kind,
-                        b.items.len(),
-                        b.box_.0,
-                        b.box_.1,
-                        b.box_.2,
-                        b.box_.3,
-                        b.angle,
-                        b.live
-                    ),
+                let mut s = TransformState {
+                    active: true,
+                    kind: Some(ts.kind()),
+                    index: Some(ts.index()),
+                    special: Some(ts.special()),
+                    cap: Some(ts.cap().unwrap_or(0)),
+                    ..base
                 };
-                format!(
-                    "{{\"active\":true,\"kind\":\"{}\",\"index\":{},\"special\":{},\"cap\":{},{},{diag}}}",
-                    ts.kind(), ts.index(), ts.special(), ts.cap().unwrap_or(0), extra
-                )
+                match ts {
+                    TransformSession::Move { start, last, .. } => {
+                        s.start = Some([start.0, start.1]);
+                        s.last = Some([last.0, last.1]);
+                    }
+                    TransformSession::Scale(ls) => {
+                        s.to = Some([ls.to.width, ls.to.height]);
+                        s.offset = Some([ls.offset.0, ls.offset.1]);
+                        s.flip = Some([ls.flip.0, ls.flip.1]);
+                    }
+                    TransformSession::Rotate { live, frame, .. } => {
+                        s.base = Some(live.base_degrees);
+                        s.delta = Some(live.last_delta);
+                        s.frame = Some(frame.is_some());
+                        s.token = Some(live.token);
+                    }
+                    TransformSession::Batch(b) => {
+                        s.bkind = Some(b.kind);
+                        s.count = Some(b.items.len());
+                        s.box_ = Some([b.box_.0, b.box_.1, b.box_.2, b.box_.3]);
+                        s.angle = Some(b.angle);
+                        s.live = Some(b.live);
+                    }
+                }
+                s
             }
-        }
+        };
+        to_json(state)
     }
 
     /// 拉伸图层之后，把「连续旋转」的原图锚点同步到新尺寸。
@@ -2629,40 +2650,48 @@ impl Session {
 
     pub(in crate::bridge) fn gpu_rect_json(&self) -> String {
         let (x, y, w, h, o) = self.gpu_rect;
-        format!(r#"{{"x":{x:.2},"y":{y:.2},"w":{w:.2},"h":{h:.2},"o":{o:.3}}}"#)
+        to_json(GpuRect { x, y, w, h, o })
     }
 
     /// P0-5：选中图层的外接框参数（数值面板只读回显）。
     /// 普通位图图层用 identity 参数表达，避免面板显示两套语义。
     pub(in crate::bridge) fn transform_panel_json(&self, index: i32) -> String {
         let Some(layer) = self.doc.layers.get(index.max(0) as usize) else {
-            return "{\"has\":false}".to_string();
+            return to_json(TransformPanel::absent());
         };
         // 不要为「读一次数值」clone 整张位图：identity 层直接由 offset/尺寸报。
-        let (x, y, w, h, rot, sx, sy, fx, fy, param) = match layer.xform().as_ref() {
+        let panel = match layer.xform().as_ref() {
             Some(t) => {
                 let p = t.panel_values();
-                (
-                    p.x, p.y, p.width, p.height, p.rotation, t.scale.0, t.scale.1, t.flip.0,
-                    t.flip.1, true,
-                )
+                TransformPanel {
+                    has: true,
+                    x: Some(p.x),
+                    y: Some(p.y),
+                    w: Some(p.width),
+                    h: Some(p.height),
+                    rot: Some(p.rotation),
+                    sx: Some(t.scale.0),
+                    sy: Some(t.scale.1),
+                    fx: Some(t.flip.0),
+                    fy: Some(t.flip.1),
+                    param: Some(true),
+                }
             }
-            None => (
-                layer.offset().0 as f64,
-                layer.offset().1 as f64,
-                layer.img().width() as f64,
-                layer.img().height() as f64,
-                0.0,
-                1.0,
-                1.0,
-                false,
-                false,
-                false,
-            ),
+            None => TransformPanel {
+                has: true,
+                x: Some(layer.offset().0 as f64),
+                y: Some(layer.offset().1 as f64),
+                w: Some(layer.img().width() as f64),
+                h: Some(layer.img().height() as f64),
+                rot: Some(0.0),
+                sx: Some(1.0),
+                sy: Some(1.0),
+                fx: Some(false),
+                fy: Some(false),
+                param: Some(false),
+            },
         };
-        format!(
-            r#"{{"has":true,"x":{x:.2},"y":{y:.2},"w":{w:.2},"h":{h:.2},"rot":{rot:.2},"sx":{sx:.4},"sy":{sy:.4},"fx":{fx},"fy":{fy},"param":{param}}}"#
-        )
+        to_json(panel)
     }
 
     /// JSON list of markup annotations for the QML overlay (selection box,

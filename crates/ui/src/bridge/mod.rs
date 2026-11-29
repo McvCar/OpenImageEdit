@@ -20,6 +20,7 @@ use image::RgbaImage;
 
 mod config;
 mod geom;
+mod json;
 mod meminfo;
 mod ops;
 mod paths;
@@ -27,6 +28,7 @@ mod prewarm;
 mod session;
 pub(in crate::bridge) use config::*;
 pub(in crate::bridge) use geom::*;
+pub(in crate::bridge) use json::*;
 pub(in crate::bridge) use meminfo as mem;
 pub(in crate::bridge) use paths::*;
 pub(in crate::bridge) use session::*;

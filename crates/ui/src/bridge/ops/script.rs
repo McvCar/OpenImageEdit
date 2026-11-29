@@ -1449,13 +1449,22 @@ impl qobject::Bridge {
                 "sel-state" => {
                     let guard = self.session.borrow();
                     let text = match guard.as_ref().and_then(|s| s.doc.selection.as_ref()) {
-                        None => r#"{"active":false}"#.to_string(),
+                        None => to_json(SelState {
+                            active: false,
+                            x: None,
+                            y: None,
+                            w: None,
+                            h: None,
+                        }),
                         Some(st) => {
                             let b = st.base.bounds;
-                            format!(
-                                r#"{{"active":true,"x":{},"y":{},"w":{},"h":{}}}"#,
-                                b.x, b.y, b.width, b.height
-                            )
+                            to_json(SelState {
+                                active: true,
+                                x: Some(b.x as i64),
+                                y: Some(b.y as i64),
+                                w: Some(b.width as i64),
+                                h: Some(b.height as i64),
+                            })
                         }
                     };
                     println!("{{\"phase\":\"ui\",\"event\":\"sel-state\",\"state\":{text}}}");
@@ -1469,7 +1478,7 @@ impl qobject::Bridge {
                         .as_ref()
                         .map(|s| s.transform_state_json())
                         .unwrap_or_else(|| {
-                            r#"{"active":false,"no_document":true}"#.to_string()
+                            to_json(NoDocument { active: false, no_document: true })
                         });
                     println!(
                         "{{\"phase\":\"ui\",\"event\":\"transform-state\",\"state\":{state}}}"

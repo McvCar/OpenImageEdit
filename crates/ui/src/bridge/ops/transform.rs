@@ -314,7 +314,12 @@ impl qobject::Bridge {
             .borrow()
             .as_ref()
             .map(|s| s.transform_state_json())
-            .unwrap_or_else(|| r#"{"active":false,"no_document":true}"#.to_string());
+            .unwrap_or_else(|| {
+                to_json(NoDocument {
+                    active: false,
+                    no_document: true,
+                })
+            });
         QString::from(text.as_str())
     }
 
@@ -696,12 +701,12 @@ impl qobject::Bridge {
         let enabled = *self.snap_enabled();
         let mut guard = self.session.borrow_mut();
         let Some(session) = guard.as_mut() else {
-            return QString::from(r#"{"dx":0,"dy":0}"#);
+            return QString::from(to_json(SnapDelta { dx: 0.0, dy: 0.0 }).as_str());
         };
         session.disp_scale = if disp_scale > 0.0 { disp_scale } else { 1.0 };
         if !snap_allowed(enabled, GESTURE_SCALE, mods) {
             session.snap = SnapResult::default();
-            return QString::from(r#"{"dx":0,"dy":0}"#);
+            return QString::from(to_json(SnapDelta { dx: 0.0, dy: 0.0 }).as_str());
         }
         // 脚本探针可单独调用（没有手势起手），此时补一次候选预生成。
         if session.snap_statics.is_empty() {
@@ -720,7 +725,7 @@ impl qobject::Bridge {
             session.disp_scale,
             active,
         );
-        let text = format!(r#"{{"dx":{:.4},"dy":{:.4}}}"#, r.dx, r.dy);
+        let text = to_json(SnapDelta { dx: r.dx, dy: r.dy });
         session.snap = r;
         QString::from(text.as_str())
     }
@@ -737,37 +742,40 @@ impl qobject::Bridge {
         let text = {
             let mut guard = self.session.borrow_mut();
             let Some(session) = guard.as_mut() else {
-                return QString::from(r#"{"ok":false,"why":"no-session"}"#);
+                return QString::from(
+                    to_json(ProbeFail {
+                        ok: false,
+                        why: "no-session",
+                    })
+                    .as_str(),
+                );
             };
             session.disp_scale = if disp_scale > 0.0 { disp_scale } else { 1.0 };
             prepare_snap(session, &[index.max(0) as usize]);
             let threshold = 8.0 / session.disp_scale;
             let fit = solve_fit(session, (dx, dy), threshold);
-            let content = session
-                .fit_content
-                .map(|c| format!("[{:.2},{:.2},{:.2},{:.2}]", c.x, c.y, c.width, c.height))
-                .unwrap_or_else(|| "null".to_string());
-            let walls: Vec<String> = fit
+            let content = session.fit_content.map(|c| [c.x, c.y, c.width, c.height]);
+            let walls: Vec<(String, f64)> = fit
                 .guides
                 .iter()
                 .map(|g| {
-                    format!(
-                        "[\"{}\",{:.2}]",
-                        if g.axis == SnapAxis::X { "x" } else { "y" },
-                        g.pos
+                    (
+                        if g.axis == SnapAxis::X { "x" } else { "y" }.to_string(),
+                        g.pos,
                     )
                 })
                 .collect();
-            format!(
-                r#"{{"ok":true,"content":{},"dx":{:.4},"dy":{:.4},"sx":{},"sy":{},"walls":[{}],"threshold":{:.3}}}"#,
+            to_json(FitProbe {
+                ok: true,
+                why: None,
                 content,
-                fit.dx,
-                fit.dy,
-                fit.snapped_x,
-                fit.snapped_y,
-                walls.join(","),
-                threshold
-            )
+                dx: Some(fit.dx),
+                dy: Some(fit.dy),
+                sx: Some(fit.snapped_x),
+                sy: Some(fit.snapped_y),
+                walls: Some(walls),
+                threshold: Some(threshold),
+            })
         };
         QString::from(text.as_str())
     }
@@ -778,7 +786,13 @@ impl qobject::Bridge {
         let min_side = if min_side > 0.0 { min_side } else { 1.0 };
         let guard = self.session.borrow();
         let Some(session) = guard.as_ref() else {
-            return QString::from(r#"{"ok":false,"why":"no-session"}"#);
+            return QString::from(
+                to_json(ProbeFail {
+                    ok: false,
+                    why: "no-session",
+                })
+                .as_str(),
+            );
         };
         let rects = if index < 0 {
             let (bx, by) = (-session.doc.view.x as f64, -session.doc.view.y as f64);
@@ -797,11 +811,15 @@ impl qobject::Bridge {
                 .map(|l| editcore::alpha_fit::layer_holes(l, ALPHA_THRESHOLD, min_side, 32))
                 .unwrap_or_default()
         };
-        let body: Vec<String> = rects
-            .iter()
-            .map(|r| format!("[{:.1},{:.1},{:.1},{:.1}]", r.0, r.1, r.2, r.3))
-            .collect();
-        QString::from(format!(r#"{{"ok":true,"rects":[{}]}}"#, body.join(",")).as_str())
+        let body: Vec<[f64; 4]> = rects.iter().map(|r| [r.0, r.1, r.2, r.3]).collect();
+        QString::from(
+            to_json(HolesProbe {
+                ok: true,
+                why: None,
+                rects: Some(body),
+            })
+            .as_str(),
+        )
     }
 
     /// 移动手势的完整求解（外框对齐 + 拼图咬合），供无 GUI 回归直接断言
@@ -816,7 +834,13 @@ impl qobject::Bridge {
         let text = {
             let mut guard = self.session.borrow_mut();
             let Some(session) = guard.as_mut() else {
-                return QString::from(r#"{"ok":false,"why":"no-session"}"#);
+                return QString::from(
+                    to_json(ProbeFail {
+                        ok: false,
+                        why: "no-session",
+                    })
+                    .as_str(),
+                );
             };
             session.disp_scale = if disp_scale > 0.0 { disp_scale } else { 1.0 };
             let ix = index.max(0) as usize;
@@ -840,28 +864,25 @@ impl qobject::Bridge {
             );
             let fit = solve_fit(session, (dx, dy), threshold);
             let merged = merge_snap(edge, fit);
-            let guides: Vec<String> = merged
+            let guides: Vec<(String, f64)> = merged
                 .guides
                 .iter()
                 .map(|g| {
-                    format!(
-                        "[\"{}\",{:.2}]",
-                        if g.axis == SnapAxis::X { "x" } else { "y" },
-                        g.pos
+                    (
+                        if g.axis == SnapAxis::X { "x" } else { "y" }.to_string(),
+                        g.pos,
                     )
                 })
                 .collect();
             session.snap = merged.clone();
-            format!(
-                r#"{{"ok":true,"box":[{:.2},{:.2},{:.2},{:.2}],"dx":{:.4},"dy":{:.4},"guides":[{}]}}"#,
-                x,
-                y,
-                w,
-                h,
-                merged.dx,
-                merged.dy,
-                guides.join(",")
-            )
+            to_json(SnapMoveProbe {
+                ok: true,
+                why: None,
+                box_: Some([x, y, w, h]),
+                dx: Some(merged.dx),
+                dy: Some(merged.dy),
+                guides: Some(guides),
+            })
         };
         QString::from(text.as_str())
     }
@@ -964,17 +985,22 @@ impl qobject::Bridge {
         disp_scale: f64,
     ) -> QString {
         let Some(r) = editcore::ScaleRole::parse(role.to_string().as_str()) else {
-            return QString::from(r#"{"error":"role"}"#);
+            return QString::from(to_json(ErrorJson { error: "role" }).as_str());
         };
         let enabled = *self.snap_enabled();
         let shift = mods & QT_SHIFT != 0;
         let alt = mods & QT_ALT != 0;
         let ctrl = mods & QT_CTRL != 0;
         let ix = (*self.selected_layer()).max(0) as usize;
-        let (x, y, w, h, fx, fy, kx, ky, cx, cy) = {
+        let solve = {
             let mut guard = self.session.borrow_mut();
             let Some(session) = guard.as_mut() else {
-                return QString::from(r#"{"error":"no_document"}"#);
+                return QString::from(
+                    to_json(ErrorJson {
+                        error: "no_document",
+                    })
+                    .as_str(),
+                );
             };
             session.disp_scale = if disp_scale > 0.0 { disp_scale } else { 1.0 };
             // 斜切换算需要图层当前 (sx, sy)：identity 层恒 (1,1)。
@@ -1079,25 +1105,19 @@ impl qobject::Bridge {
             } else if !enabled {
                 session.snap = SnapResult::default();
             }
-            (
+            ScaleSolve {
                 x,
                 y,
-                w.max(1.0),
-                h.max(1.0),
-                solved.flip.0,
-                solved.flip.1,
-                solved.skew.0,
-                solved.skew.1,
-                solved.center_delta.0,
-                solved.center_delta.1,
-            )
+                w: w.max(1.0),
+                h: h.max(1.0),
+                fx: solved.flip.0,
+                fy: solved.flip.1,
+                kx: solved.skew.0,
+                ky: solved.skew.1,
+                cx: solved.center_delta.0,
+                cy: solved.center_delta.1,
+            }
         };
-        QString::from(
-            format!(
-                r#"{{"x":{x:.4},"y":{y:.4},"w":{w:.4},"h":{h:.4},"fx":{},"fy":{},"kx":{kx:.6},"ky":{ky:.6},"cx":{cx:.4},"cy":{cy:.4}}}"#,
-                fx as i32, fy as i32
-            )
-            .as_str(),
-        )
+        QString::from(to_json(solve).as_str())
     }
 }

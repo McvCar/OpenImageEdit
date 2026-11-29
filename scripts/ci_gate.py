@@ -29,7 +29,7 @@ MAX_LINES = 800
 BUILD_RS = os.path.join(ROOT, "crates", "ui", "build.rs")
 QML_DIR = os.path.join(ROOT, "crates", "ui", "qml")
 
-ALL = ("fmt", "clippy", "bridge", "view_math", "qml_registry", "file_budget", "root_hygiene")
+ALL = ("fmt", "clippy", "bridge", "view_math", "json", "qml_registry", "file_budget", "root_hygiene")
 
 
 class Gate:
@@ -134,6 +134,11 @@ def check_view_math(gate):
                                os.path.join(SCRIPTS, "check_view_math.py")])
 
 
+def check_json(gate):
+    gate.run_cmd("json", [sys.executable,
+                          os.path.join(SCRIPTS, "check_json.py")])
+
+
 def check_qml_registry(gate):
     """build.rs 的 .qml_file/.qml_files 必须覆盖磁盘上全部 QML。"""
     build = io.open(BUILD_RS, encoding="utf-8").read()
@@ -211,6 +216,7 @@ CHECKS = {
     "clippy": check_clippy,
     "bridge": check_bridge,
     "view_math": check_view_math,
+    "json": check_json,
     "qml_registry": check_qml_registry,
     "file_budget": check_file_budget,
     "root_hygiene": check_root_hygiene,
