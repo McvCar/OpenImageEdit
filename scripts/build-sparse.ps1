@@ -12,10 +12,16 @@
 # and is reused across builds. First run creates the self-signed cert.
 # Requires the Windows 10 SDK (makeappx/signtool) - already a build dep.
 
+param(
+    # Override the dist output root (e.g. a healthy C: disk). Defaults to the
+    # repo's dist\ so existing package.ps1 behavior is unchanged.
+    [string]$OutRoot
+)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $sparseDir = Join-Path $root 'installer\sparse'
-$dist = Join-Path $root 'dist'
+$dist = if ($OutRoot) { Join-Path $OutRoot 'dist' } else { Join-Path $root 'dist' }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 # --- locate SDK tools ------------------------------------------------------

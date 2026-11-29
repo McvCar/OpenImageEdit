@@ -15,6 +15,12 @@ Unicode True
 !ifndef APP_VERSION
   !define APP_VERSION "0.1.1"
 !endif
+; Staging dist directory. Normally ..\dist relative to this installer dir;
+; package.ps1 overrides with -DDIST_DIR=<abs path> when -OutRoot points at a
+; different disk (bad-sector workaround / packaging to a healthy drive).
+!ifndef DIST_DIR
+  !define DIST_DIR "..\dist"
+!endif
 !define PROG_ID "ImageEdit.Document"
 !define REG_CLASSES "Software\Classes"
 !define RENAME_VERB "ImageEdit.BatchRename"
@@ -33,7 +39,7 @@ Unicode True
 !define MUI_UNICON "..\crates\ui\assets\app.ico"
 
 Name "${APP_NAME}"
-OutFile "..\dist\imageedit-${APP_VERSION}-win64-setup.exe"
+OutFile "${DIST_DIR}\imageedit-${APP_VERSION}-win64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\ImageEdit"
 ; Per-user install: no UAC prompt, no HKLM writes.
 RequestExecutionLevel user
@@ -84,7 +90,7 @@ FunctionEnd
 Section "${APP_NAME}（必需）" SecMain
     SectionIn RO
     SetOutPath "$INSTDIR"
-    File /r "..\dist\imageedit\*.*"
+    File /r "${DIST_DIR}\imageedit\*.*"
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
     CreateDirectory "$SMPROGRAMS\ImageEdit"

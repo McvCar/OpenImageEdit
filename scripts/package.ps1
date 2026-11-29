@@ -5,6 +5,12 @@ param(
     [switch]$SkipInstaller,
     [switch]$NoBump,
     [string]$Version,
+    # Output/target roots. Leave empty for the repo defaults (D:). On machines
+    # where the repo disk has bad sectors, point both at C: so neither the
+    # build intermediates nor the release archives land on the failing disk:
+    #   -OutRoot C:\_ie_release -TargetDir C:\_ie_build\target
+    [string]$OutRoot,
+    [string]$TargetDir,
     [int]$WatchIntervalSec = 60,
     [int]$StallMinutes = 5
 )
@@ -91,8 +97,15 @@ if ($appVersion -ne $prevVersion) {
     Write-Host ("==> version {0} (unchanged)" -f $appVersion) -ForegroundColor Cyan
 }
 
-$distDir = Join-Path $repoRoot 'dist\imageedit'
-$zipPath = Join-Path $repoRoot ("dist\imageedit-{0}-win64.zip" -f $appVersion)
+# Release outputs go to -OutRoot when given (e.g. a healthy C: disk),
+# otherwise the repo's dist\ as before. Build intermediates go to -TargetDir
+# via CARGO_TARGET_DIR; release packaging reads exe/DLL from the same root.
+$outBase = if ($OutRoot) { $OutRoot } else { $repoRoot }
+$distDir = Join-Path $outBase 'dist\imageedit'
+$zipPath = Join-Path $outBase ("dist\imageedit-{0}-win64.zip" -f $appVersion)
+$setupPath = Join-Path $outBase ("dist\imageedit-{0}-win64-setup.exe" -f $appVersion)
+$targetRoot = if ($TargetDir) { $TargetDir } else { Join-Path $repoRoot 'target' }
+if ($TargetDir) { $env:CARGO_TARGET_DIR = $TargetDir }
 $benchDir = Join-Path $repoRoot 'bench-data'
 $sample = Join-Path $benchDir 'small-1600x1200.jpg'
 
@@ -117,7 +130,7 @@ Write-Host '==> deploy' -ForegroundColor Cyan
 if (Test-Path -LiteralPath $distDir) { Remove-PathForce $distDir }
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-Copy-Item (Join-Path $repoRoot 'target\release\imageedit.exe') $distDir
+Copy-Item (Join-Path $targetRoot 'release\imageedit.exe') $distDir
 # End-user zip: the bench harness is a dev tool (target\release keeps it);
 # shipping it in the public archive just bloats the download.
 # Copy-Item (Join-Path $repoRoot 'target\release\imageedit-bench.exe') $distDir
@@ -137,7 +150,7 @@ $thumb = Invoke-GuardedCargo -Label 'thumbnail' `
     -IntervalSec $WatchIntervalSec -StallMinutes $StallMinutes
 [Environment]::SetEnvironmentVariable('RUSTFLAGS', $null, 'Process')
 if ($thumb.ExitCode -ne 0) { throw "thumbnail DLL build failed`n$($thumb.Tail)" }
-Copy-Item (Join-Path $repoRoot 'target\thumb\imageedit_thumb.dll') $distDir
+Copy-Item (Join-Path $targetRoot 'thumb\imageedit_thumb.dll') $distDir
 
 # App-local VC++ runtime: imageedit.exe (cxx-qt) and the Qt6 DLLs import
 # MSVCP140/VCRUNTIME140, which clean machines without the VC++ redist lack.
@@ -296,9 +309,12 @@ foreach ($req in 'qml\QtQuick\Effects', 'Qt6QuickEffects.dll') {
 # The installer ships msix + cer + register script + Assets/; the manifest
 # resolves imageedit.exe and Assets/ from ExternalLocation = install dir.
 Write-Host '==> sparse package' -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'build-sparse.ps1')
-Copy-Item (Join-Path $repoRoot 'dist\imageedit-ctxmenu.msix') $distDir -Force
-Copy-Item (Join-Path $repoRoot 'dist\imageedit-ctxmenu.cer') $distDir -Force
+$sparseArg = @{}
+if ($OutRoot) { $sparseArg = @{ OutRoot = $OutRoot } }
+& (Join-Path $PSScriptRoot 'build-sparse.ps1') @sparseArg
+$sparseDist = if ($OutRoot) { Join-Path $OutRoot 'dist' } else { Join-Path $repoRoot 'dist' }
+Copy-Item (Join-Path $sparseDist 'imageedit-ctxmenu.msix') $distDir -Force
+Copy-Item (Join-Path $sparseDist 'imageedit-ctxmenu.cer') $distDir -Force
 Copy-Item (Join-Path $PSScriptRoot 'register-sparse.ps1') $distDir -Force
 Copy-Item (Join-Path $repoRoot 'installer\sparse\Assets') (Join-Path $distDir 'Assets') -Recurse -Force
 
@@ -349,13 +365,13 @@ if (-not $SkipInstaller) {
     Write-Host '==> installer' -ForegroundColor Cyan
     $nsis = Join-Path $repoRoot 'tools\nsis-3.11\Bin\makensis.exe'
     if (-not (Test-Path -LiteralPath $nsis)) { throw "makensis not found: $nsis" }
-    $setupPath = Join-Path $repoRoot ("dist\imageedit-{0}-win64-setup.exe" -f $appVersion)
     if (Test-Path -LiteralPath $setupPath) { Remove-PathForce $setupPath }
+    $distForNsis = Join-Path $outBase 'dist'
     Push-Location (Join-Path $repoRoot 'installer')
     try {
         # -INPUTCHARSET UTF8: the .nsi carries Chinese UI strings.
         # Warning 9100 (unicode literal) is expected and harmless.
-        & $nsis -INPUTCHARSET UTF8 "-DAPP_VERSION=$appVersion" 'imageedit.nsi'
+        & $nsis -INPUTCHARSET UTF8 "-DAPP_VERSION=$appVersion" "-DDIST_DIR=$distForNsis" 'imageedit.nsi'
         if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
     } finally {
         Pop-Location
@@ -365,6 +381,6 @@ if (-not $SkipInstaller) {
 }
 
 Write-Host ("==> release {0} ready" -f $appVersion) -ForegroundColor Green
-Get-ChildItem -LiteralPath (Join-Path $repoRoot 'dist') -Filter 'imageedit-*-win64*' -File |
+Get-ChildItem -LiteralPath (Join-Path $outBase 'dist') -Filter 'imageedit-*-win64*' -File |
     Sort-Object LastWriteTime |
     ForEach-Object { Write-Host ("    {0,-42} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
