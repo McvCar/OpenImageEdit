@@ -1,5 +1,31 @@
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
+# MSVC's cl.exe needs INCLUDE/LIB to find CRT and Windows SDK headers. vcvars64
+# normally sets these, but it queries the SDK via reg.exe which is unavailable
+# in restricted environments. Discover the newest installed SDK from the
+# filesystem instead, so cc-rs (lcms2-sys, link-cplusplus, cxx-qt-lib) can
+# rebuild vendored C/C++ after a `cargo clean`.
+# 1) MSVC toolchain headers/libs (vcvars normally provides these).
+$vsRoot = 'C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC'
+$msvc = Get-ChildItem -LiteralPath $vsRoot -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1
+if ($msvc) {
+    $env:INCLUDE = "$($msvc.FullName)\include;$env:INCLUDE"
+    $env:LIB = "$($msvc.FullName)\lib\x64;$env:LIB"
+}
+# 2) Windows SDK headers/libs.
+$sdkRoot = 'C:\Program Files (x86)\Windows Kits\10'
+$sdkLib = Get-ChildItem -LiteralPath (Join-Path $sdkRoot 'Lib') -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1
+if ($sdkLib) {
+    $v = $sdkLib.Name
+    $env:LIB = "$sdkRoot\Lib\$v\ucrt\x64;$sdkRoot\Lib\$v\um\x64;$env:LIB"
+    $env:INCLUDE = "$sdkRoot\Include\$v\um;$sdkRoot\Include\$v\shared;$sdkRoot\Include\$v\ucrt;$env:INCLUDE"
+    $env:WindowsSdkDir = "$sdkRoot\"
+    $env:WindowsSDKVersion = "$v\"
+    $env:UCRTVERSION = $v
+}
+
 # Qt may live on either drive: the machine had it on D: until that disk started
 # throwing I/O errors, so a copy now sits on C:. Prefer whichever one actually
 # has qmake.
