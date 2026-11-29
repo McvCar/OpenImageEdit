@@ -464,15 +464,12 @@ impl qobject::Bridge {
         let r = radius.clamp(1.0, 400.0) as u32;
         // PS 选项栏两项：取样全部图层（合成图取色）/ 自动增强（磨平锯齿边）。
         // 参数跟着 settings.ini 走，和魔术棒那套完全独立。
+        // B6：走类型化解析，替换旧的 `split(',').nth(i)` 手写读位。
         let (sample_all, auto_enhance) = {
             let spec = self.sel_quick_saved().to_string();
-            let f = |i: usize| {
-                spec.split(',')
-                    .nth(i)
-                    .and_then(|v| v.trim().parse::<i32>().ok())
-                    .unwrap_or(0)
-            };
-            (f(3) != 0, f(4) != 0)
+            super::super::config::QuickParams::parse(&spec)
+                .map(|p| (p.sample_all, p.auto_enhance))
+                .unwrap_or((false, false))
         };
         let selected = *self.selected_layer();
 

@@ -4,6 +4,9 @@ use super::*;
 /// User preferences persisted across runs (plain key=value file under
 /// %APPDATA%/ImageEdit so no extra dependency is needed).
 pub(in crate::bridge) struct AppConfig {
+    /// B6：配置格式版本。当前只写不读（旧文件没有该键 → load 用默认值 1），
+    /// 为将来格式迁移留显式锚点；磁盘仍是 key=value，兼容旧文件。
+    pub(in crate::bridge) config_version: u32,
     pub(in crate::bridge) checker_light: String,
     pub(in crate::bridge) checker_dark: String,
     pub(in crate::bridge) open_in_new_window: bool,
@@ -134,7 +137,7 @@ impl AppConfig {
                 let _ = std::fs::create_dir_all(dir);
             }
             let text = format!(
-                "checker_light={}\nchecker_dark={}\nopen_in_new_window={}\nsave_quality={}\nruler_bottom_up={}\nmax_dimension={}\nsel_border={}\nsel_smooth={}\nsel_feather={}\nsel_tool={}\nsel_wand={}\nsel_quick={}\npaint_spec={}\ntransform_panel_visible={}\nshow_guides={}\nsnap_enabled={}\nlayer_scroll_speed={}\n",
+                "checker_light={}\nchecker_dark={}\nopen_in_new_window={}\nsave_quality={}\nruler_bottom_up={}\nmax_dimension={}\nsel_border={}\nsel_smooth={}\nsel_feather={}\nsel_tool={}\nsel_wand={}\nsel_quick={}\npaint_spec={}\ntransform_panel_visible={}\nshow_guides={}\nsnap_enabled={}\nlayer_scroll_speed={}\nconfig_version={}\n",
                 self.checker_light,
                 self.checker_dark,
                 self.open_in_new_window,
@@ -151,58 +154,106 @@ impl AppConfig {
                 self.transform_panel_visible,
                 self.show_guides,
                 self.snap_enabled,
-                self.layer_scroll_speed
+                self.layer_scroll_speed,
+                self.config_version
             );
             let _ = std::fs::write(path, text);
         }
     }
 }
 
-/// 把 `容差,连续,取样全部图层` 规范化成 "32,1,0"；非法输入返回 None
-/// （调用方保留默认值）。写在配置里的是原样字符串，QML 直接解析。
-pub(in crate::bridge) fn normalize_wand(spec: &str) -> Option<String> {
-    let mut it = spec.split(',');
-    let tol: i32 = it.next()?.trim().parse().ok()?;
-    let contig = it.next().unwrap_or("1").trim();
-    let all = it.next().unwrap_or("1").trim();
-    let flag = |s: &str| {
-        if s == "1" || s.eq_ignore_ascii_case("true") {
-            1
-        } else {
-            0
-        }
-    };
-    Some(format!(
-        "{},{},{}",
-        tol.clamp(0, 255),
-        flag(contig),
-        flag(all)
-    ))
+/// B6：把配置里的逗号分隔参数收进类型化结构。磁盘格式与字段顺序保持逐字
+/// 不变（QML 直接解析这些字符串），这里只替代散落的 `split(',').nth(i)`。
+fn parse_flag(s: &str) -> bool {
+    s == "1" || s.eq_ignore_ascii_case("true")
 }
 
-/// 把 `笔刷,容差,扩散,取样全部图层,自动增强` 规范化成 "24,40,160,1,1"。
+fn flag_num(v: bool) -> i32 {
+    if v {
+        1
+    } else {
+        0
+    }
+}
+
+/// 魔术棒参数：`容差,连续,取样全部图层`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::bridge) struct WandParams {
+    pub(in crate::bridge) tolerance: i32,
+    pub(in crate::bridge) contiguous: bool,
+    pub(in crate::bridge) sample_all: bool,
+}
+
+impl WandParams {
+    pub(in crate::bridge) fn parse(spec: &str) -> Option<Self> {
+        let mut it = spec.split(',');
+        let tolerance: i32 = it.next()?.trim().parse().ok()?;
+        let contiguous = parse_flag(it.next().unwrap_or("1").trim());
+        let sample_all = parse_flag(it.next().unwrap_or("1").trim());
+        Some(Self {
+            tolerance: tolerance.clamp(0, 255),
+            contiguous,
+            sample_all,
+        })
+    }
+
+    pub(in crate::bridge) fn to_spec(self) -> String {
+        format!(
+            "{},{},{}",
+            self.tolerance,
+            flag_num(self.contiguous),
+            flag_num(self.sample_all)
+        )
+    }
+}
+
+/// 快速选择参数：`笔刷半径,容差,扩散,取样全部图层,自动增强`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::bridge) struct QuickParams {
+    pub(in crate::bridge) radius: i32,
+    pub(in crate::bridge) tolerance: i32,
+    pub(in crate::bridge) grow: i32,
+    pub(in crate::bridge) sample_all: bool,
+    pub(in crate::bridge) auto_enhance: bool,
+}
+
+impl QuickParams {
+    pub(in crate::bridge) fn parse(spec: &str) -> Option<Self> {
+        let mut it = spec.split(',');
+        let radius: i32 = it.next()?.trim().parse().ok()?;
+        let tolerance: i32 = it.next().unwrap_or("40").trim().parse().ok()?;
+        let grow: i32 = it.next().unwrap_or("160").trim().parse().ok()?;
+        let sample_all = parse_flag(it.next().unwrap_or("1").trim());
+        let auto_enhance = parse_flag(it.next().unwrap_or("1").trim());
+        Some(Self {
+            radius: radius.clamp(2, 200),
+            tolerance: tolerance.clamp(0, 255),
+            grow: grow.clamp(0, 1000),
+            sample_all,
+            auto_enhance,
+        })
+    }
+
+    pub(in crate::bridge) fn to_spec(self) -> String {
+        format!(
+            "{},{},{},{},{}",
+            self.radius,
+            self.tolerance,
+            self.grow,
+            flag_num(self.sample_all),
+            flag_num(self.auto_enhance)
+        )
+    }
+}
+
+/// 旧调用点薄壳：规范化字符串，磁盘格式逐字不变。
+pub(in crate::bridge) fn normalize_wand(spec: &str) -> Option<String> {
+    WandParams::parse(spec).map(|p| p.to_spec())
+}
+
+/// 旧调用点薄壳：规范化字符串，磁盘格式逐字不变。
 pub(in crate::bridge) fn normalize_quick(spec: &str) -> Option<String> {
-    let mut it = spec.split(',');
-    let radius: i32 = it.next()?.trim().parse().ok()?;
-    let tol: i32 = it.next().unwrap_or("40").trim().parse().ok()?;
-    let grow: i32 = it.next().unwrap_or("160").trim().parse().ok()?;
-    let flag = |s: &str| {
-        if s == "1" || s.eq_ignore_ascii_case("true") {
-            1
-        } else {
-            0
-        }
-    };
-    let all = flag(it.next().unwrap_or("1").trim());
-    let enhance = flag(it.next().unwrap_or("1").trim());
-    Some(format!(
-        "{},{},{},{},{}",
-        radius.clamp(2, 200),
-        tol.clamp(0, 255),
-        grow.clamp(0, 1000),
-        all,
-        enhance
-    ))
+    QuickParams::parse(spec).map(|p| p.to_spec())
 }
 
 pub(in crate::bridge) fn human_size(bytes: u64) -> String {
@@ -217,5 +268,57 @@ pub(in crate::bridge) fn human_size(bytes: u64) -> String {
         format!("{bytes} B")
     } else {
         format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod typed_param_tests {
+    use super::*;
+
+    #[test]
+    fn wand_parse_normalizes_flags_and_clamps() {
+        // 布尔 flag 接受 1/true，其余为 0；容差钳到 0..255。
+        let p = WandParams::parse("999,true,0").unwrap();
+        assert_eq!(p.tolerance, 255);
+        assert!(p.contiguous);
+        assert!(!p.sample_all);
+        assert_eq!(p.to_spec(), "255,1,0");
+    }
+
+    #[test]
+    fn wand_parse_rejects_bad_tolerance() {
+        assert!(WandParams::parse("x,1,1").is_none());
+        assert!(WandParams::parse("").is_none());
+    }
+
+    #[test]
+    fn wand_defaults_missing_flags_to_true() {
+        let p = WandParams::parse("32").unwrap();
+        assert_eq!(p.to_spec(), "32,1,1");
+    }
+
+    #[test]
+    fn quick_parse_defaults_and_clamps() {
+        // 缺项取默认值（40/160/1/1），半径钳到 2..200、扩散钳到 0..1000。
+        let p = QuickParams::parse("24").unwrap();
+        assert_eq!(p.to_spec(), "24,40,160,1,1");
+        let p = QuickParams::parse("999,-5,5000,true,false").unwrap();
+        assert_eq!(p.to_spec(), "200,0,1000,1,0");
+    }
+
+    #[test]
+    fn quick_parse_rejects_bad_radius() {
+        assert!(QuickParams::parse("bad,40,160").is_none());
+    }
+
+    #[test]
+    fn wrappers_preserve_legacy_normalized_format() {
+        assert_eq!(normalize_wand("32,1,1").as_deref(), Some("32,1,1"));
+        assert_eq!(
+            normalize_quick("24,40,160,1,1").as_deref(),
+            Some("24,40,160,1,1")
+        );
+        // 与旧实现逐字一致：true → 1。
+        assert_eq!(normalize_wand("10,true,true").as_deref(), Some("10,1,1"));
     }
 }

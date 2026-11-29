@@ -1422,6 +1422,7 @@ pub mod qobject {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            config_version: 1,
             checker_light: "#ffffff".to_string(),
             checker_dark: "#cccccc".to_string(),
             open_in_new_window: true,
@@ -1801,6 +1802,7 @@ impl qobject::Bridge {
     /// default programmatically (UserChoice is hash-protected by design).
     fn persist_config(&self) {
         AppConfig {
+            config_version: 1,
             checker_light: self.checker_light().to_string(),
             checker_dark: self.checker_dark().to_string(),
             open_in_new_window: *self.open_in_new_window(),
