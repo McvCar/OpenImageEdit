@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 QT_BIN = r"D:\Qt\6.8.3\msvc2022_64\bin"
 TMP = os.path.join(ROOT, "target", "probe-rot360")
 FIXTURE = os.path.join(TMP, "fixture.png")

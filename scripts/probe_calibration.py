@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE = ROOT / "target" / "debug" / "imageedit.exe"
+EXE = os.environ.get("IMAGEEDIT_EXE") or str(ROOT / "target" / "debug" / "imageedit.exe")
 QT_BIN = Path(os.environ.get("IMAGEEDIT_QT_ROOT", "C:/Qt/6.8.3/msvc2022_64/bin"))
 DEFAULT_PSD = "D:/_APP_CODE/_XhCompany/FontGame/Res/0302-界面UI-1.psd"
 TMP = Path(tempfile.gettempdir())

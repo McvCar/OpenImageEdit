@@ -18,7 +18,7 @@ import sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 FIX = os.path.join(ROOT, "probe_gap_fit.png")
 FIX_HOLE = os.path.join(ROOT, "probe_gap_base_hole.png")
 FIX_OPAQUE = os.path.join(ROOT, "probe_gap_opaque.png")

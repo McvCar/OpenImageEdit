@@ -110,7 +110,7 @@ def main():
               f"select-layer:0;gpu-hold:30,20")
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), SRC_IMG,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), SRC_IMG,
          "--script=" + script], stdout=log, stderr=subprocess.STDOUT, env=env)
     screen = None
     try:

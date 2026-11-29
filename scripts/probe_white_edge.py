@@ -106,7 +106,7 @@ def main() -> int:
     SCRIPT = "select-layer:1;gpu-hold:30,20"
     log = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD, "--script=" + SCRIPT],
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD, "--script=" + SCRIPT],
         stdout=log, stderr=subprocess.STDOUT, env=env,
     )
     try:

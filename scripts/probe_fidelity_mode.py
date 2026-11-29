@@ -21,7 +21,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 PSD = "D:/_APP_CODE/_XhCompany/FontGame/Res/0302-界面UI-1.psd"
 QT_BIN = "C:/Qt/6.8.3/msvc2022_64/bin"
 

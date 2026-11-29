@@ -67,7 +67,7 @@ def capture(pct: int, gesture: bool, move: tuple[int, int]) -> np.ndarray | None
         script += ";gpu-hold:%d,%d" % move
     log = open(os.path.join(tmp, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(base.ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(base.ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script-after-paint=" + script, "--script-delay=1100"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
     )

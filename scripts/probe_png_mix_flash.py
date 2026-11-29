@@ -158,7 +158,7 @@ def main():
     ops = "drop-insert:" + fg_path.replace("\\", "/")
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), bg_path,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), bg_path,
          "--script-after-paint=" + ops, "--script-delay=1500"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
 

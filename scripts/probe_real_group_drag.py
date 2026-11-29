@@ -80,7 +80,7 @@ def run_case(pct: int, dx: int, dy: int) -> None:
     log_path = os.path.join(tmp, "run.log")
     log = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script-after-paint=group-select:%d;zoom:%d" % (GROUP_ID, pct),
          "--script-delay=900"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)

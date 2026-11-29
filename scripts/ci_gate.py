@@ -29,7 +29,7 @@ MAX_LINES = 800
 BUILD_RS = os.path.join(ROOT, "crates", "ui", "build.rs")
 QML_DIR = os.path.join(ROOT, "crates", "ui", "qml")
 
-ALL = ("fmt", "clippy", "bridge", "view_math", "json", "qml_registry", "file_budget", "c3_glob", "perf", "env", "theme", "shortcuts", "root_hygiene")
+ALL = ("fmt", "clippy", "bridge", "view_math", "json", "qml_registry", "file_budget", "c3_glob", "perf", "env", "theme", "shortcuts", "probe_exe", "root_hygiene")
 
 
 class Gate:
@@ -161,6 +161,10 @@ def check_shortcuts(gate):
     gate.run_cmd("shortcuts", [sys.executable,
                                os.path.join(SCRIPTS, "check_shortcuts.py")])
 
+def check_probe_exe(gate):
+    gate.run_cmd("probe_exe", [sys.executable,
+                               os.path.join(SCRIPTS, "check_probe_exe.py")])
+
 
 def check_qml_registry(gate):
     """build.rs 的 .qml_file/.qml_files 必须覆盖磁盘上全部 QML。"""
@@ -245,6 +249,7 @@ CHECKS = {
     "env": check_env,
     "theme": check_theme,
     "shortcuts": check_shortcuts,
+    "probe_exe": check_probe_exe,
     "qml_registry": check_qml_registry,
     "file_budget": check_file_budget,
     "root_hygiene": check_root_hygiene,

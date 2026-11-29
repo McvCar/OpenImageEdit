@@ -119,7 +119,7 @@ def run(zoom, mode, subdir):
     else:
         op = "gpu-gesture:0,0"   # 注意此 op 硬编码 scale=1.0
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script=zoom:%d;select-layer:1;%s" % (zoom, op)],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     screen = None

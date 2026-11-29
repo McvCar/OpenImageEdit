@@ -185,7 +185,7 @@ def main():
     log_path = os.path.join(TMP, "run.log")
     log = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD, "--script=" + script],
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD, "--script=" + script],
         stdout=log, stderr=subprocess.STDOUT, env=env,
     )
     screen = None

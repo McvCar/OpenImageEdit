@@ -29,7 +29,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 LOG = os.path.join(ROOT, "probe_mark_delete.log")
 QT_BIN = r"D:\Qt\6.8.3\msvc2022_64\bin"
 FIXTURE = os.path.join(ROOT, "probe_mark_fixture.png")

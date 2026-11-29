@@ -166,7 +166,7 @@ def main() -> int:
     script = "select-layer:1;gpu-gesture:%d,%d" % MOVE
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script-after-paint=" + script, "--script-delay=900"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
     )

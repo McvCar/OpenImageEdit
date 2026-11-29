@@ -22,7 +22,7 @@ import sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 FIXTURE = os.path.join(ROOT, "probe_ratio_snap.png")
 LOG = os.path.join(ROOT, "probe_ratio_snap.log")
 

@@ -13,7 +13,7 @@ u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 EnumWindows = u32.EnumWindows
 EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 TMP = "C:/Users/Admin/AppData/Local/Temp/"
-EXE = r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
+EXE = os.environ.get("IMAGEEDIT_EXE") or r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
 env = dict(os.environ)
 env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
 

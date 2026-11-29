@@ -29,7 +29,7 @@ def wins_of(pid):
 
 env = dict(os.environ)
 env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
-exe = r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
+exe = os.environ.get("IMAGEEDIT_EXE") or r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
 spot = (int(sys.argv[1]), int(sys.argv[2]))
 u32.SetCursorPos(*spot)
 time.sleep(0.2)

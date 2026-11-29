@@ -30,7 +30,7 @@ def measure(zoom: int):
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     log = open(os.path.join(d, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), IMG,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), IMG,
          f"--script=zoom:{zoom}", "--no-restore-tool"],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     rss = ws = priv = -1

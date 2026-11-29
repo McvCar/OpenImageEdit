@@ -104,7 +104,7 @@ def run(shape, zoom, axis, keep):
     selop = "sel-%s:%d,%d,%d,%d" % (shape, x0, y0, x1, y1)
     # cut-sel 后必须 sel-none，否则点击落在残存选区上会触发「移动选区」而非拖图层
     script = "zoom:%d;unlock-base;%s;cut-sel;sel-none" % (zoom, selop)
-    args = [os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp,
+    args = [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp,
             "--script-after-paint=" + script, "--script-delay=1100"]
     if "--probe-geom" in sys.argv:
         args.append("--probe-geom")

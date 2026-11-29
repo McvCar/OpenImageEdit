@@ -50,7 +50,7 @@ def load_baseline():
 
 
 def collect():
-    exe = os.environ.get("IMAGEEDIT_EXE") or os.path.join(
+    exe = os.environ.get("IMAGEEDIT_EXE") or os.environ.get("IMAGEEDIT_EXE") or os.path.join(
         ROOT, "target", "debug", "imageedit.exe"
     )
     env = dict(os.environ)

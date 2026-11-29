@@ -64,7 +64,7 @@ def run(tag: str, extra: str):
     log = open(log_path, "w", encoding="utf-8")
     ops = "group-select:72;zoom:100" + ((";" + extra) if extra else "")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script-after-paint=" + ops, "--script-delay=600"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
     img = None

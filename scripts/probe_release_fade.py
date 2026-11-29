@@ -226,7 +226,7 @@ def main() -> int:
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script-after-paint=select-layer:%d" % (1 if layers == 1 else 2),
          "--script-delay=900"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)

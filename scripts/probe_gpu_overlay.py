@@ -94,7 +94,7 @@ def main() -> int:
     env["PATH"] = os.path.join(qt_root, "bin") + ";" + env.get("PATH", "")
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), IMG, "--script=" + SCRIPT],
+        [os.environ.get("IMAGEEDIT_EXE") or os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), IMG, "--script=" + SCRIPT],
         stdout=log,
         stderr=subprocess.STDOUT,
         env=env,

@@ -53,7 +53,7 @@ def run(tag: str, offset: int, dx: int):
     script = "select-layer:1;zoom:69;nudge-gesture:%d,0,1" % dx
     log = open(os.path.join(d, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script=" + script, "--no-restore-tool"],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     try:

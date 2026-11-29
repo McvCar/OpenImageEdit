@@ -239,7 +239,7 @@ def run_case(pct: int, axis: str, keep: bool):
     log_path = os.path.join(tmp, "run.log")
     log = open(log_path, "w", encoding="utf-8")
     script = "select-layer:1" if FIT else "zoom:%d;select-layer:1" % pct
-    args = [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+    args = [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
             "--script-after-paint=" + script,
             "--script-delay=900"]
     if "--probe-geom" in sys.argv:

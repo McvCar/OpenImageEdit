@@ -196,7 +196,7 @@ def run_once(pct: int, gesture: bool, keep: bool) -> list[tuple[float, dict, Ima
         script += ";gpu-hold:%d,%d" % MOVE
     log = open(os.path.join(tmp, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script-after-paint=" + script, "--script-delay=1100"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
     )

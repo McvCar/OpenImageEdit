@@ -130,7 +130,7 @@ def run(zoom):
     log = open(os.path.join(TMP, "run.log"), "w", encoding="utf-8")
     script = "zoom:%d;select-layer:1;gpu-hold:120,80" % zoom
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script=" + script], stdout=log, stderr=subprocess.STDOUT, env=env)
     screen = None
     try:

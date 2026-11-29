@@ -12,7 +12,7 @@ import os
 import subprocess
 import sys
 
-EXE = r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
+EXE = os.environ.get("IMAGEEDIT_EXE") or r"D:\_APP_CODE\ImageEdit\target\debug\imageedit.exe"
 PSD = r"D:\_APP_CODE\_XhCompany\FontGame\Res\0302-界面UI-1.psd"
 QT = r"D:\Qt\6.8.3\msvc2022_64\bin"
 TMP = os.environ.get("TEMP", r"C:\Users\Admin\AppData\Local\Temp")

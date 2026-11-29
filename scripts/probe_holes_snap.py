@@ -19,7 +19,7 @@ import subprocess
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 FIX = os.path.join(ROOT, "probe_holes_snap.png")
 
 HOLE = (900.0, 300.0, 200.0, 200.0)

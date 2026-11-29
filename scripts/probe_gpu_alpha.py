@@ -49,7 +49,7 @@ def run(tag: str, zoom: int, extra: str) -> tuple[str, str]:
     if extra:
         ops += ";" + extra
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script-after-paint=" + ops, "--script-delay=600"],
         stdout=log, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
     try:

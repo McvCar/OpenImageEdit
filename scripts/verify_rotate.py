@@ -21,7 +21,7 @@ import tempfile
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 TMP = tempfile.gettempdir()
 # Qt 的 DLL 不在 PATH 里时 exe 起不来。
 QT_BIN = r"D:\Qt\6.8.3\msvc2022_64\bin"

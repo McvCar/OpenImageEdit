@@ -43,7 +43,7 @@ def run(mode, zoom, dx, dy, keep):
     script = ("zoom:%d;unlock-base;sel-rect:1327,643,2527,1443;cut-sel;sel-none;%s"
               % (zoom, drag))
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp, "--script=" + script],
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp, "--script=" + script],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         t0 = time.perf_counter()

@@ -96,7 +96,7 @@ def run(mode, zoom, keep):
     script = "zoom:%d;unlock-base;sel-ellipse:%d,%d,%d,%d;cut-sel;sel-none;%s" % (
         zoom, x0, y0, x1, y1, drag)
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), sp,
          "--script=" + script],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     screen = None

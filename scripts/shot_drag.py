@@ -30,7 +30,7 @@ def main() -> int:
     env["TEMP"] = env["TMP"] = tmp
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     proc = subprocess.Popen(
-        [os.path.join(P.ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(P.ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script-after-paint=zoom:%d;select-layer:1" % pct,
          "--script-delay=900"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)

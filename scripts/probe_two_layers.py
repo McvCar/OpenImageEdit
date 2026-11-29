@@ -102,7 +102,7 @@ def run(mode, zoom, dx, dy, script_suffix):
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     log = open(os.path.join(TMP, mode + ".log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), PSD,
          "--script=zoom:%d;select-layer:1;%s" % (zoom, script_suffix)],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     try:

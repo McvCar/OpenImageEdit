@@ -32,7 +32,7 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 WORK = os.path.join(ROOT, "tmp", "psd-qa")
 SRC = os.path.join(WORK, "orig.psd")
 REPORT = os.path.join(WORK, "report.json")

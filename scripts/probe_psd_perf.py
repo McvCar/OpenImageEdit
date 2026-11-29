@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_DIR = ROOT / "tmp" / "psd-fixtures"
 BASELINE = ROOT / "tmp" / "psd-baseline.json"
 EVENTS = ROOT / "tmp" / "psd-perf-events.json"
-EXE = ROOT / "target" / "debug" / "imageedit.exe"
+EXE = os.environ.get("IMAGEEDIT_EXE") or str(ROOT / "target" / "debug" / "imageedit.exe")
 WORK = ROOT / "tmp" / "psd-perf"
 
 STAGE2_LIMIT_MS = 3000
