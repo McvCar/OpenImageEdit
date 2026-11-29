@@ -988,12 +988,19 @@ impl SelectionMask {
                 continue;
             }
             let simplified = simplify_ring(&ring);
+            // ★粗网格边界必须 clamp 到 mask 真实宽高。step>1 且选区宽高不是
+            // step 整数倍时，最右网格点 cx=gw=ceil(w/step) 映射成 gw*step 会
+            // 超出真实边界 w（例：w=11,step=2 → gw*step=12，比真值 11 多 1px）。
+            // 蚂蚁线因此比选区/蓝点外扩一圈，高倍缩放下尤其明显（526% 时 1
+            // 图像像素=5.26 显示像素）。内部点 (cx<gw) 恒有 cx*step<w，clamp
+            // 只影响越界的那条边，对椭圆/不规则选区同样是收紧到真实 bounds。
+            let (bw_i, bh_i) = (bw as i32, bh as i32);
             let pts: Vec<(f32, f32)> = simplified
                 .iter()
                 .map(|(cx, cy)| {
                     (
-                        (b.x + (cx * step as i32)) as f32,
-                        (b.y + (cy * step as i32)) as f32,
+                        (b.x + (cx * step as i32).min(bw_i)) as f32,
+                        (b.y + (cy * step as i32).min(bh_i)) as f32,
                     )
                 })
                 .collect();
@@ -1569,6 +1576,24 @@ mod tests {
         // 轮廓落在像素边界上：左上角 = (4,6)，右下角 = (14,14)。
         assert!(paths[0].contains(&(4.0, 6.0)));
         assert!(paths[0].contains(&(14.0, 14.0)));
+    }
+
+    #[test]
+    fn outline_clamps_staggered_boundary_to_mask_bounds() {
+        // step=2、宽 11 不是 2 的倍数：旧实现最右网格点 cx=gw=ceil(11/2)=6
+        // 映射成 6*2=12，比真实右边界 11 多 1px。526% 高倍缩放下蚂蚁线
+        // 比选区/蓝点外扩约 5px（用户报「奇数宽度选区虚线偏一圈」）。
+        let mask = SelectionMask::rect(Rect::new(0, 0, 11, 24));
+        let paths = mask.outline(2);
+        assert_eq!(paths.len(), 1);
+        let max_x = paths[0].iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+        let max_y = paths[0].iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        assert_eq!(max_x, 11.0, "右边界必须 clamp 到真实宽 11，不能是 12");
+        assert_eq!(max_y, 24.0);
+        // 偶数宽高（step 整数倍）不受影响。
+        let even = SelectionMask::rect(Rect::new(0, 0, 10, 24));
+        let ep = even.outline(2);
+        assert!(ep[0].iter().all(|p| p.0 <= 10.0));
     }
 
     #[test]
