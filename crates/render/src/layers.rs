@@ -29,7 +29,7 @@ impl super::PreviewComposer {
                 Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
             let content =
                 Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
-            let src = self.scaled_layer(0, &r.image, nw, nh, content);
+            let src = self.scaled_layer(0, &r.image, nw, nh, content, sx, sy);
             let mask = self.masked_layer(0, bg, nw, nh);
             let mask_ref = mask.as_deref().map(|m| (&m[..], nw));
             Self::blend_layer(
@@ -43,6 +43,8 @@ impl super::PreviewComposer {
                 None,
                 mask_ref,
                 None,
+                nw,
+                nh,
             );
             return out;
         }
@@ -71,7 +73,8 @@ impl super::PreviewComposer {
             return img;
         }
         let mut out = RgbaImage::new(img.width(), img.height());
-        Self::blend_layer(&mut out, target, &img, 0, 0, bg.opacity, bg.blend, None, None, None);
+        Self::blend_layer(&mut out, target, &img, 0, 0, bg.opacity, bg.blend, None, None, None,
+                          img.width(), img.height());
         out
     }
 
@@ -154,7 +157,7 @@ impl super::PreviewComposer {
                         Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
                     let content =
                         Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
-                    let src = self.scaled_layer(li, &r.image, nw, nh, content);
+                    let src = self.scaled_layer(li, &r.image, nw, nh, content, sx, sy);
                     let mask = self.masked_layer(li, layer, nw, nh);
                     let mask_ref = mask.as_deref().map(|m| (&m[..], nw));
                     // 内容之外的样式笔迹：这些像素按样式自己的混合模式混合。
@@ -184,6 +187,8 @@ impl super::PreviewComposer {
                                 clip_alpha,
                                 mask_ref,
                                 style_ref,
+                                nw,
+                                nh,
                             );
                         }
                         _ => Self::blend_layer(
@@ -197,6 +202,8 @@ impl super::PreviewComposer {
                             clip_alpha,
                             mask_ref,
                             style_ref,
+                            nw,
+                            nh,
                         ),
                     }
                 }
@@ -292,21 +299,42 @@ impl super::PreviewComposer {
         nw: u32,
         nh: u32,
         content: (u32, u32, u32, u32),
+        sx: f64,
+        sy: f64,
     ) -> Arc<RgbaImage> {
         let (cw, ch, pad_l, pad_t) = content;
+        let (ex, ey) = Self::seal_extra(sx, sy);
+        // 位图缓冲比覆盖框多 1 列/行（分数档），克隆边缘盖住洞缝。蒙版/样式
+        // 采样仍用原覆盖框 nw/nh（见 blend 里的 clamp），口径不变。
+        let bw = nw + ex;
+        let bh = nh + ey;
         // pad 偏移（0/1）编码进缓存键高位：同一个 (nw,nh) 在不同 offset
-        // 小数部分下 pad 不同，不能共用缓存。
+        // 小数部分下 pad 不同，不能共用缓存。ex/ey 固定由比例决定，同键即可。
         let kx = nw * 2 + pad_l;
         let ky = nh * 2 + pad_t;
         let slot = self.layers.get(li).cloned().flatten();
         if let Some(cached) = Self::cached_hit(&slot, kx, ky) {
             return cached;
         }
-        let scaled = Arc::new(Self::resize_padded(img, cw, ch, nw, nh, pad_l, pad_t));
+        let scaled = Arc::new(Self::resize_padded(img, cw, ch, bw, bh, pad_l, pad_t));
         if li < self.layers.len() {
             self.layers[li] = Some((kx, ky, scaled.clone()));
         }
         scaled
+    }
+
+    /// 分数缩放下给层位图额外克隆的右/下边缘像素数（盖洞缝用）。
+    ///
+    /// 挖洞发生在文档空间的整数像素上；降采样后洞覆盖输出
+    /// `[floor(off*s), floor((off+size)*s)+1)`。层覆盖框宽 `ceil(size*s)`
+    /// 在 frac(off*s)+frac(size*s)>1 时比洞少最后 1 列/行 —— 那 1 列透出
+    /// 棋盘格，就是用户 56% 档剪出块放回后放大看到的「四边空白线」。
+    /// 分数档恒 +1（宽度恒定、只依赖比例，1:1 整数倍不加以保逐像素一致）。
+    pub(crate) fn seal_extra(sx: f64, sy: f64) -> (u32, u32) {
+        const EPS: f64 = 1e-6;
+        let ex = if (sx - sx.round()).abs() > EPS { 1 } else { 0 };
+        let ey = if (sy - sy.round()).abs() > EPS { 1 } else { 0 };
+        (ex, ey)
     }
 
     /// 把 `img` 缩放到真实预览尺寸 `(cw,ch)`，放到覆盖框的 `(pad_l,pad_t)`，
@@ -387,6 +415,10 @@ impl super::PreviewComposer {
         clip: Option<&[u8]>,
         mask: Option<(&[u8], u32)>,
         style: Option<(&[u8], editcore::BlendMode)>,
+        // mask/style 的逻辑尺寸（= 原覆盖框 nw×nh，不含盖洞多克隆的 1px）。
+        // 位图缓冲在分数档多 1 列/行，多出的边缘像素复用最右/下 mask/style 值。
+        logic_w: u32,
+        logic_h: u32,
     ) {
         let nw = src.width() as i32;
         let nh = src.height() as i32;
@@ -412,12 +444,15 @@ impl super::PreviewComposer {
                 let lx = tx as i64 - ox as i64;
                 let so = lx as usize * 4;
                 let oo = tx as usize * 4;
+                // mask/style 的逻辑索引：盖洞多出的右/下 1px 复用最右/下格。
+                let mlx = (lx as u32).min(logic_w.saturating_sub(1)) as usize;
+                let mly = (ly as u32).min(logic_h.saturating_sub(1)) as usize;
                 if normal {
                     // 与 `composite_raster` + `blend_pixel_f32` 完全同序：
                     // alpha = (a/255 × 蒙版) × 剪贴，再乘图层不透明度。
                     let mut alpha = srow[so + 3] as f32 / 255.0;
                     if let Some((m, mw)) = mask {
-                        alpha *= m[ly as usize * mw as usize + lx as usize] as f32 / 255.0;
+                        alpha *= m[mly * mw as usize + mlx] as f32 / 255.0;
                     }
                     if let Some(c) = clip {
                         let ci = ty as usize * target.width as usize + tx as usize;
@@ -447,7 +482,7 @@ impl super::PreviewComposer {
                         srow[so + 3],
                     ];
                     if let Some((m, mw)) = mask {
-                        let mcov = m[ly as usize * mw as usize + lx as usize] as u32;
+                        let mcov = m[mly * mw as usize + mlx] as u32;
                         px[3] = ((px[3] as u32 * mcov + 127) / 255) as u8;
                     }
                     if let Some(c) = clip {
@@ -455,7 +490,7 @@ impl super::PreviewComposer {
                         px[3] = ((px[3] as u32 * cov + 127) / 255) as u8;
                     }
                     let px_mode = match style {
-                        Some((s, smode)) if s[ly as usize * nw as usize + lx as usize] != 0 => {
+                        Some((s, smode)) if s[mly * logic_w as usize + mlx] != 0 => {
                             smode
                         }
                         _ => mode,
@@ -490,9 +525,12 @@ impl super::PreviewComposer {
         clip: Option<&[u8]>,
         mask: Option<(&[u8], u32)>,
         style: Option<(&[u8], editcore::BlendMode)>,
+        logic_w: u32,
+        logic_h: u32,
     ) {
         let mut raw = std::mem::take(out).into_raw();
-        Self::blend(&mut raw, target, src, ox, oy, opacity, mode, clip, mask, style);
+        Self::blend(&mut raw, target, src, ox, oy, opacity, mode, clip, mask, style,
+                    logic_w, logic_h);
         *out = RgbaImage::from_raw(target.width, target.height, raw)
             .expect("preview buffer size preserved");
     }
@@ -641,7 +679,7 @@ impl super::PreviewComposer {
                     Self::preview_dst(r.offset, (r.image.width(), r.image.height()), sx, sy);
                 let content =
                     Self::preview_content_size(r.offset, r.image.dimensions(), sx, sy);
-                let src = self.scaled_layer(li, &r.image, nw, nh, content);
+                let src = self.scaled_layer(li, &r.image, nw, nh, content, sx, sy);
                 let mcov = self.masked_layer(li, layer, nw, nh);
                 (src, ox, oy, mcov)
             }

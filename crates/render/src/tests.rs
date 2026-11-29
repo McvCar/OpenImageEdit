@@ -87,6 +87,39 @@ fn pasted_layer_seals_erased_hole_at_fractional_zoom() {
 }
 
 #[test]
+/// 56% 档（1024×1536 → 573×860）下剪出块放回原位，四边不能留缝。
+///
+/// 覆盖框宽度固定为 ceil(size×s)（修「单边呼吸」时的约束，不能掺 offset
+/// 的小数），但 frac(offset×s)+frac(size×s)>1 时，覆盖框右边界
+/// floor(offset×s)+ceil(size×s) 会比洞右边界 ceil((offset+size)×s) 少 1 列。
+/// 本例 x: frac(400×0.55957)=0.83 + frac(100×0.55957)=0.96 > 1 → 右边界少 1，
+/// y 同理。那 1 列/行透出底层 = 用户放大后看到的「空白线」。
+fn pasted_layer_seals_hole_when_offset_and_size_fractions_carry() {
+    let mut doc = Document::from_image(solid(1024, 1536, [100, 120, 110, 255]));
+    for y in 300..400 {
+        for x in 400..500 {
+            doc.base_image_mut().put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+        }
+    }
+    let mut pasted = Layer::new("pasted", solid(100, 100, [100, 120, 110, 255]));
+    pasted.set_offset((400, 300));
+    doc.add_layer(pasted).unwrap();
+
+    let target = Size::new(573, 860);
+    let out = PreviewComposer::new().composite(&doc, target);
+    let semi: Vec<(u32, u32, u8)> = out
+        .enumerate_pixels()
+        .filter(|(_, _, p)| p.0[3] != 255)
+        .map(|(x, y, p)| (x, y, p.0[3]))
+        .collect();
+    assert!(
+        semi.is_empty(),
+        "56% 档剪出块放回后仍有缝（半透明像素）：{:?}",
+        &semi[..semi.len().min(8)]
+    );
+}
+
+#[test]
 /// 降采样的输出像素必须与源图严格对齐：洞从 x=100 开始、缩到 0.37 倍
 /// 时真实边界在 37.0，所以输出第 36 列必须**全不透明**。旧实现用
 /// `imageops::thumbnail`，它在整数边界上多吃一个源像素，给出 alpha=170，
@@ -170,8 +203,13 @@ fn content_alpha_bbox_matches_cover_box_at_20pct() {
     let (bx, by, bw, bh) = PreviewComposer::preview_dst((101, 93), (560, 400), s, s);
     assert_eq!((x0 as i32, y0 as i32), (bx, by),
                "内容起点必须等于覆盖框起点（QML 框同口径）");
-    assert_eq!((x1 as i32, y1 as i32), (bx + bw as i32 - 1, by + bh as i32 - 1),
-               "内容末像素必须填满到固定宽覆盖框终点-1（QML 框同口径）");
+    // ★分数缩放档位图在右/下多克隆 1px 盖住挖洞的分数边界（消除放大后的
+    // 「四边空白线」），所以内容末像素 = 覆盖框终点 + seal_extra(=1)。
+    // 起点不变、宽度仍恒定，选中框/呼吸语义不受影响。
+    let (ex, ey) = PreviewComposer::seal_extra(s, s);
+    assert_eq!((x1 as i32, y1 as i32),
+               (bx + bw as i32 - 1 + ex as i32, by + bh as i32 - 1 + ey as i32),
+               "内容末像素应填满到覆盖框终点+盖洞余量-1");
 }
 
 #[test]
