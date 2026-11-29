@@ -16,6 +16,7 @@ fn main() {
             // Extracted components (type name = file name); main.qml sees
             // them through its `import com.imageedit`.
             .qml_files([
+                "qml/Theme.qml",
                 "qml/RenameWindow.qml",
                 "qml/editor/DocWindow.qml",
                 "qml/editor/EditorContent.qml",
