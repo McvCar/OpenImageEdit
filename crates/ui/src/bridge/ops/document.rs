@@ -5,7 +5,7 @@ impl qobject::Bridge {
     pub fn image_shown(mut self: Pin<&mut Self>) {
         let total = elapsed_ms();
         self.as_mut().set_shown_ms(total);
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"decode_ms\":{},\"shown_ms\":{total},\"width\":{},\"height\":{},\"zoom\":{},\"status\":\"{}\"}}",
             self.decode_ms(),
             self.image_width(),
@@ -26,7 +26,7 @@ impl qobject::Bridge {
         }
         self.as_mut().set_pending_script(QString::default());
         self.as_mut().set_script_delay_ms(-1);
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"script-deferred-run\",\"ops\":\"{}\"}}",
             pending.replace('"', "'")
         );
@@ -34,7 +34,7 @@ impl qobject::Bridge {
     }
 
     pub fn mark(self: Pin<&mut Self>, name: &QString) {
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"mark\",\"name\":\"{}\",\"ms\":{}}}",
             name,
             elapsed_ms()
@@ -42,7 +42,7 @@ impl qobject::Bridge {
     }
 
     pub fn dump_panel_rows(self: Pin<&mut Self>, rows_json: &QString) {
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"panel-rows-dump\",\"rows\":{}}}",
             rows_json
         );
@@ -68,7 +68,7 @@ impl qobject::Bridge {
                 .set_status(QString::from("正在打开图片，请稍候再拖入"));
             return;
         }
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"drop-insert-start\",\"file\":\"{}\"}}",
             path.to_string_lossy().replace('\\', "/")
         );
@@ -199,7 +199,7 @@ impl qobject::Bridge {
                     "已导出图层：{}",
                     path.to_string_lossy()
                 )));
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"layer-exported\",\"path\":\"{}\"}}",
                     path.to_string_lossy().replace('\\', "/")
                 );
@@ -309,7 +309,7 @@ impl qobject::Bridge {
         self.as_mut().set_saving(true);
         self.as_mut()
             .set_status(QString::from("正在后台编码并保存…"));
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"save-started\",\"is_psd\":{},\"ms\":{}}}",
             matches!(format, SaveFormat::Psd),
             elapsed_ms()
@@ -324,7 +324,7 @@ impl qobject::Bridge {
         }
         *self.save_job.borrow_mut() = None;
         self.as_mut().set_saving(false);
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"save-cancelled\",\"reason\":\"{}\",\"ms\":{}}}",
             reason,
             elapsed_ms()
@@ -358,7 +358,7 @@ impl qobject::Bridge {
         self.as_mut().set_saving(false);
         let patched = msg.patched;
         if msg.is_psd {
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"psd-encode-ms\",\"value\":{}}}",
                 msg.encode_ms
             );
@@ -410,7 +410,7 @@ impl qobject::Bridge {
                     (s.doc.layers.len(), s.doc.groups.len(), masks, clips)
                 })
                 .unwrap_or((0, 0, 0, 0));
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"psd-saved\",\"path\":\"{}\",\"layers\":{},\"groups\":{},\"masks\":{},\"clips\":{}}}",
                 job.path.display().to_string().replace('\\', "/"),
                 layers,
@@ -453,9 +453,10 @@ impl qobject::Bridge {
     pub(in crate::bridge) fn cancel_thumbs(mut self: Pin<&mut Self>, reason: &str) {
         let left = self.thumb_queue.borrow_mut().drain(..).count();
         if left > 0 {
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"thumbs-cancelled\",\"reason\":\"{}\",\"left\":{}}}",
-                reason, left
+                reason,
+                left
             );
         }
         self.as_mut().set_thumbs_pending(false);
@@ -498,7 +499,7 @@ impl qobject::Bridge {
         self.as_mut().set_thumb_epoch(epoch);
         let empty = self.thumb_queue.borrow().is_empty();
         self.as_mut().set_thumbs_pending(!empty);
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"layer-thumb-batch-ms\",\"value\":{},\"remaining\":{}}}",
             t0.elapsed().as_millis(),
             self.thumb_queue.borrow().len()
@@ -513,7 +514,7 @@ impl qobject::Bridge {
     /// acceptance for the rest of this document (a fresh load resets it).
     pub fn ack_psd_write_loss(mut self: Pin<&mut Self>) {
         self.as_mut().set_psd_lossy_ack(true);
-        println!("{{\"phase\":\"ui\",\"event\":\"psd-lossy-save-accepted\"}}");
+        crate::emit!("{{\"phase\":\"ui\",\"event\":\"psd-lossy-save-accepted\"}}");
     }
 
     pub fn poll_decode(mut self: Pin<&mut Self>) {
@@ -587,7 +588,7 @@ impl qobject::Bridge {
                         "当前没有打开的画布，无法插入图片".to_string()
                     };
                     self.as_mut().set_status(QString::from(status.as_str()));
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"dropped-insert\",\"name\":\"{}\",\
                          \"w\":{w},\"h\":{h},\"ok\":{}}}",
                         name.replace('\\', "/").replace('"', "'"),
@@ -598,7 +599,7 @@ impl qobject::Bridge {
                     let safe = e.replace('\\', "/").replace('"', "'");
                     self.as_mut()
                         .set_status(QString::from(format!("拖入的图片无法解码：{e}").as_str()));
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"dropped-insert-failed\",\"reason\":\"{}\"}}",
                         safe
                     );
@@ -623,7 +624,7 @@ impl qobject::Bridge {
                 self.as_mut().set_load_failed(false);
                 self.as_mut().set_decode_ms(decode_ms);
                 if is_psd_path(&msg.path) {
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"psd-stage1-ms\",\"value\":{}}}",
                         decode_ms
                     );
@@ -646,7 +647,7 @@ impl qobject::Bridge {
                         );
                     }
                 }
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"fidelity-state\",\"value\":{},\"canLayer\":{}}}",
                     fidelity,
                     fidelity
@@ -660,7 +661,7 @@ impl qobject::Bridge {
                 // `display_*`, which refresh_preview just published.
                 self.as_mut().bump_load_serial();
                 if let Some((w, h)) = downsampled_from {
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"downsampled\",\"from\":\"{}x{}\",\"to\":\"{}x{}\"}}",
                         w, h, info.width, info.height
                     );
@@ -683,7 +684,7 @@ impl qobject::Bridge {
                     self.as_mut().set_editing_locked(true);
                     self.as_mut()
                         .set_psd_progress(QString::from("正在加载图层…（完成前编辑工具暂不可用）"));
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"editing-locked\",\"ms\":{}}}",
                         elapsed_ms()
                     );
@@ -721,7 +722,7 @@ impl qobject::Bridge {
         self.as_mut().set_psd_layers_pending(false);
         if *self.editing_locked() {
             self.as_mut().set_editing_locked(false);
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"editing-unlocked\",\"reason\":\"{}\",\"ms\":{}}}",
                 reason,
                 elapsed_ms()
@@ -793,7 +794,7 @@ impl qobject::Bridge {
         if cached {
             self.as_mut().swap_display_docs();
             self.as_mut().publish_mode_switch(false);
-            println!("{{\"phase\":\"ui\",\"event\":\"fidelity-enter\",\"mode\":\"cache\"}}");
+            crate::emit!("{{\"phase\":\"ui\",\"event\":\"fidelity-enter\",\"mode\":\"cache\"}}");
             return;
         }
         // 只有「需要重新解析」的路径才怕并发作业；缓存换回不需要等作业收尾。
@@ -820,11 +821,11 @@ impl qobject::Bridge {
         self.as_mut()
             .set_psd_progress(QString::from("正在加载图层…（完成前编辑工具暂不可用）"));
         self.as_mut().set_status(QString::from("正在进入分层编辑…"));
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"editing-locked\",\"ms\":{}}}",
             elapsed_ms()
         );
-        println!("{{\"phase\":\"ui\",\"event\":\"fidelity-enter\",\"mode\":\"parse\"}}");
+        crate::emit!("{{\"phase\":\"ui\",\"event\":\"fidelity-enter\",\"mode\":\"parse\"}}");
     }
 
     /// 分层 → 保真。分层栈（连同它的撤销记录）原样缓存，再切回来时不用重解析。
@@ -868,9 +869,10 @@ impl qobject::Bridge {
         } else {
             "图层栈已被修改，无法恢复校准；请切回保真显示查看原图"
         }));
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"calibration-toggle\",\"enabled\":{},\"active\":{}}}",
-            next, active
+            next,
+            active
         );
         active
     }
@@ -962,7 +964,7 @@ impl qobject::Bridge {
         } else {
             "已进入分层编辑：显示 PS 原合成（校准），编辑图层后自动切换为重建预览"
         }));
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"fidelity-mode\",\"value\":{},\"ms\":{}}}",
             to_fidelity,
             elapsed_ms()
@@ -984,7 +986,7 @@ impl qobject::Bridge {
                 Ok(PsdLayerMsg::Progress { done, total }) => {
                     let text = format!("正在加载图层 {done}/{total}…（完成前编辑工具暂不可用）");
                     self.as_mut().set_psd_progress(QString::from(text.as_str()));
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"psd-layer-progress\",\"done\":{},\"total\":{}}}",
                         done, total
                     );
@@ -1006,7 +1008,7 @@ impl qobject::Bridge {
                     elapsed_ms: stage2_ms,
                     thumbs,
                 }) => {
-                    println!(
+                    crate::emit!(
                         "{{\"phase\":\"ui\",\"event\":\"psd-stage2-ms\",\"value\":{}}}",
                         stage2_ms
                     );
@@ -1194,7 +1196,7 @@ impl qobject::Bridge {
         // for confirmation once per document before overwriting the source.
         self.as_mut().set_psd_write_lossy(!degraded.is_empty());
         self.as_mut().set_psd_lossy_ack(false);
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"layer-thumb-first-ms\",\"value\":{},\"layers\":{},\"seeded\":{}}}",
             thumb_t0.elapsed().as_millis(),
             count,
@@ -1214,11 +1216,11 @@ impl qobject::Bridge {
                 String::new()
             }
         )));
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"psd-layer-count\",\"value\":{}}}",
             count
         );
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"psd-layer-bytes\",\"value\":{}}}",
             bytes
         );
@@ -1231,15 +1233,15 @@ impl qobject::Bridge {
                 degraded.join("\n")
             )));
         }
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"psd-degraded\",\"value\":{}}}",
             degraded.len()
         );
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"psd-install-ms\",\"value\":{}}}",
             t0.elapsed().as_millis()
         );
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"fidelity-mode\",\"value\":false,\"ms\":{}}}",
             elapsed_ms()
         );
@@ -1251,7 +1253,7 @@ impl qobject::Bridge {
                 session.dirty = true;
             }
             self.as_mut().refresh_preview();
-            println!("{{\"phase\":\"ui\",\"event\":\"calibration-probe-edit\"}}");
+            crate::emit!("{{\"phase\":\"ui\",\"event\":\"calibration-probe-edit\"}}");
         }
         // 探针：装配完立即换回保真，用来验证双向切换、缓存与预览失效。
         if matches!(

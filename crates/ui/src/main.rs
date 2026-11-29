@@ -5,6 +5,7 @@
 
 pub mod bridge;
 pub mod instance;
+pub mod logging;
 pub mod rename;
 
 use std::time::Duration;
@@ -50,6 +51,7 @@ fn force_per_monitor_v2() {
 fn force_per_monitor_v2() {}
 
 fn main() {
+    logging::init();
     force_per_monitor_v2();
     bridge::mark_process_start();
     // 双击到窗口真正摆位之间有 ~1s，先钉住此刻的光标，免得用户挪了鼠标
@@ -62,6 +64,18 @@ fn main() {
         "{{\"phase\":\"ui\",\"event\":\"main-enter\",\"ms\":{}}}",
         elapsed_ms()
     );
+
+    // A6：导出日志入口（命令行 + 设置面板共用）。打印路径后立即退出。
+    if args.iter().any(|a| a == "--log-dir") {
+        let dir = logging::export_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        println!(
+            "{{\"phase\":\"ui\",\"event\":\"log-dir\",\"path\":\"{}\"}}",
+            dir.replace('\\', "/")
+        );
+        return;
+    }
 
     // P0-0 基线探针：纯数学自检，打印完立即退出，不加载 QML、不占用单实例。
     // 与 `cargo run -p imageedit-core --example transform_probe` 输出逐字一致，

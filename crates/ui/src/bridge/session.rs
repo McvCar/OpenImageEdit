@@ -384,10 +384,14 @@ impl Session {
             Some(layer) => std::rc::Rc::new(layer.clone()),
             None => return,
         };
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"rotate-origin-scaled\",\"origin\":[{}x{}],\
              \"scaled\":[{}x{}],\"degrees\":{:.2}}}",
-            old.0, old.1, ow, oh, degrees
+            old.0,
+            old.1,
+            ow,
+            oh,
+            degrees
         );
         self.rotate_origin = Some(RotateOrigin {
             index: ix,
@@ -593,7 +597,7 @@ pub(in crate::bridge) fn spawn_psd_layer_job(
             Err(_) => Vec::new(),
         };
         if profile {
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"psd-stage2-split\",\"read_ms\":{read_ms},\"decode_ms\":{decode_ms},\"thumb_ms\":{}}}",
                 t_thumb.elapsed().as_millis()
             );
@@ -679,7 +683,7 @@ pub(in crate::bridge) fn spawn_save_job(
                         match decode::encode_psd_patched(&snapshot, &orig, plan) {
                             Ok(Some(v)) => {
                                 patched = true;
-                                println!(
+                                crate::emit!(
                                     "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"patch\",\
                                      \"bytes\":{}}}",
                                     v.len()
@@ -687,12 +691,12 @@ pub(in crate::bridge) fn spawn_save_job(
                                 return Ok(v);
                             }
                             Ok(None) => {
-                                println!(
+                                crate::emit!(
                                     "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"full\"}}"
                                 );
                             }
                             Err(e) => {
-                                println!(
+                                crate::emit!(
                                     "{{\"phase\":\"ui\",\"event\":\"psd-save-mode\",\"mode\":\"full\",\
                                      \"why\":\"{}\"}}",
                                     e
@@ -764,7 +768,7 @@ fn build_psd_patch(
     }
     if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() {
         for i in 0..doc.layers.len().min(8) {
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"decode\",\"event\":\"patch-map\",\"i\":{i},\"rec\":{:?},\"name\":\"{}\"}}",
                 record_of_layer[i],
                 doc.layers[i].name.replace('"', "'")
@@ -1505,7 +1509,7 @@ impl Session {
                 .and_then(|bytes| decode::decode_psd_layers(&bytes, opts).ok())
                 .filter(|set| !set.layers.is_empty());
             if std::env::var_os("IMAGEEDIT_PSD_PROFILE").is_some() {
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"psd-sync-layers-ms\",\"value\":{}}}",
                     t_layers.elapsed().as_millis()
                 );
@@ -1541,9 +1545,10 @@ impl Session {
         // 装配前后的预览帧完全不同，必须强制重画一次。
         self.last_render = None;
         self.composer = render::PreviewComposer::new();
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"calibration-install\",\"active\":{},\"epoch\":{}}}",
-            pristine, epoch
+            pristine,
+            epoch
         );
     }
 
@@ -1642,7 +1647,7 @@ impl Session {
                 self.calibration.as_mut().expect("checked").active = false;
                 self.last_render = None;
                 self.composer = render::PreviewComposer::new();
-                println!("{{\"phase\":\"ui\",\"event\":\"calibration-off\"}}");
+                crate::emit!("{{\"phase\":\"ui\",\"event\":\"calibration-off\"}}");
             }
         }
         let calibrated = self.calibration_active();
@@ -1654,7 +1659,7 @@ impl Session {
                 self.full_composites = self.full_composites.saturating_add(1);
                 let url = cached.url.clone();
                 let preview = cached.target;
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"gpu-skip\",\"skipped\":{}}}",
                     self.full_composites
                 );
@@ -1672,9 +1677,10 @@ impl Session {
             });
             if reusable {
                 let url = self.last_render.as_ref().expect("checked").url.clone();
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"render-skip\",\"target\":\"{}x{}\"}}",
-                    target.width, target.height
+                    target.width,
+                    target.height
                 );
                 return Ok(Rendered {
                     url,
@@ -1702,7 +1708,7 @@ impl Session {
             let frame = cal.composer.composite(reference, target);
             if !cal.reported {
                 cal.reported = true;
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"calibration-frame\",\"target\":\"{}x{}\",\"layers\":{}}}",
                     target.width, target.height, layer_count
                 );
@@ -1719,7 +1725,7 @@ impl Session {
             {
                 self.calibration.as_mut().expect("checked").mae_reported = true;
                 let rebuilt = self.composite_for_preview(target, None);
-                println!(
+                crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"calibration-mae\",\"value\":{:.3}}}",
                     frame_mae(frame, &rebuilt)
                 );
@@ -1821,7 +1827,7 @@ impl Session {
                 std::env::temp_dir().join(format!("imageedit-preview-{}-{}.bmp", self.id, old));
             let _ = std::fs::remove_file(stale);
         }
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"render-profile\",\"composite\":{},\"encode\":{},\"write\":{},\"target\":\"{}x{}\"}}",
             composite_ms,
             encode_ms - composite_ms,
@@ -2188,10 +2194,11 @@ impl Session {
                 1.0
             };
             self.gpu_live = true;
-            println!(
+            crate::emit!(
                 "{{\"phase\":\"ui\",\"event\":\"gpu-begin-cache-hit\",\"index\":{index},\
                      \"target\":\"{}x{}\"}}",
-                target.width, target.height
+                target.width,
+                target.height
             );
             return true;
         }
@@ -2349,7 +2356,7 @@ impl Session {
         // 诊断字段：拖动期「画面比落定后小一点点」这类问题，光看 target 不够 ——
         // 要能对比 disp（QML 用的显示比例）、display（逻辑显示尺寸）和活动层
         // 矩形，才能判断是比例错了、还是取整掉了几个像素。
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"gpu-begin\",\"index\":{index},\"full\":true,\
              \"target\":\"{}x{}\",\"display\":\"{}x{}\",\"disp\":{disp_scale:.6},\
              \"dpr\":{dpr_sane:.3},\"tex\":\"{tex_w}x{tex_h}\",\
@@ -2540,7 +2547,7 @@ impl Session {
         // 纹理已预缩到 target（物理像素）→ 铺满显示区即 1:1。
         self.gpu_rect = (0.0, 0.0, display.width as f64, display.height as f64, 1.0);
         self.gpu_live = true;
-        println!(
+        crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"gpu-begin-set\",\"lo\":{lo},\"hi\":{hi},\
              \"count\":{},\"target\":\"{}x{}\"}}",
             hi - lo + 1,
