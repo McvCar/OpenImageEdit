@@ -183,7 +183,7 @@ impl qobject::Bridge {
                 let members: Vec<usize> = doc
                     .group_subtree_layers(gid as u32)
                     .into_iter()
-                    .filter(|&i| doc.layers.get(i).map(|l| !l.synthetic).unwrap_or(false))
+                    .filter(|&i| doc.is_user_layer(i))
                     .collect();
                 let layers: Vec<Layer> = members.iter().map(|&i| doc.layers[i].clone()).collect();
                 let group = doc.find_group(gid as u32).cloned();
@@ -242,7 +242,7 @@ impl qobject::Bridge {
                 let members: Vec<usize> = doc
                     .group_subtree_layers(gid as u32)
                     .into_iter()
-                    .filter(|&i| doc.layers.get(i).map(|l| !l.synthetic).unwrap_or(false))
+                    .filter(|&i| doc.is_user_layer(i))
                     .collect();
                 Clip {
                     layers: members.iter().map(|&i| doc.layers[i].clone()).collect(),

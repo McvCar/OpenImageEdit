@@ -2010,7 +2010,7 @@ impl Session {
                 .doc
                 .group_subtree_layers(group.id)
                 .into_iter()
-                .filter(|&i| !self.doc.layers[i].synthetic)
+                .filter(|&i| self.doc.is_user_layer(i))
                 .collect();
             let mut ids: Vec<String> = Vec::with_capacity(members.len());
             let mut all_locked = !members.is_empty();

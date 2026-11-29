@@ -120,6 +120,26 @@ impl Document {
             .collect()
     }
 
+    /// B4：该下标是否是「用户图层」（面板可见、可选、可编辑）。
+    /// 合成层（组样式烘出的影子层）只参与画面，不参与任何用户操作；
+    /// 背景层 `layers[0]` 由调用方按索引另行排除（历史语义保留）。
+    pub fn is_user_layer(&self, index: usize) -> bool {
+        self.layers
+            .get(index)
+            .map(|l| !l.synthetic)
+            .unwrap_or(false)
+    }
+
+    /// B4：只含用户图层的下标迭代器（替代散落各处的手写 `!l.synthetic`
+    /// 过滤）。仍含背景层索引 0，需要排除背景时调用方再 `skip(1)` / `i > 0`。
+    pub fn user_layer_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.synthetic)
+            .map(|(i, _)| i)
+    }
+
     /// 把选中的多个层归到一个新组。**不重排 `layers`**：编组只是打标签，
     /// 保持每个像素的 z 序原样（保真优先，编组不该改变画面）。
     /// 背景层、越界下标会被跳过；跨组混选（一半在 A 组、一半在 B 组或散层）

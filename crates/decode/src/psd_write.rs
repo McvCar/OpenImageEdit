@@ -1188,7 +1188,7 @@ pub fn encode_psd_patched(
         let _ = &by_index;
         // 组样式影子层不落盘是正常情况，其余情况回退。
         for (&li, _) in by_index.iter() {
-            if !doc.layers[li].synthetic {
+            if doc.is_user_layer(li) {
                 return Ok(None);
             }
         }

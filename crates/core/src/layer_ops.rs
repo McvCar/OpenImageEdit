@@ -507,7 +507,7 @@ impl Document {
         let mut targets: Vec<usize> = self
             .group_subtree_layers(gid)
             .into_iter()
-            .filter(|&i| i > 0 && !self.layers[i].background && !self.layers[i].synthetic)
+            .filter(|&i| i > 0 && !self.layers[i].background && self.is_user_layer(i))
             .collect();
         targets.sort_unstable();
         targets.dedup();

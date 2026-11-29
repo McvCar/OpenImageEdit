@@ -171,14 +171,7 @@ impl qobject::Bridge {
                     .doc
                     .group_subtree_layers(group_id as u32)
                     .into_iter()
-                    .filter(|&i| {
-                        session
-                            .doc
-                            .layers
-                            .get(i)
-                            .map(|l| !l.synthetic)
-                            .unwrap_or(false)
-                    })
+                    .filter(|&i| session.doc.is_user_layer(i))
                     .collect::<Vec<usize>>(),
                 None => Vec::new(),
             }

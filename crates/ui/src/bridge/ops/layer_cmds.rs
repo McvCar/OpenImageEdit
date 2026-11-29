@@ -97,7 +97,7 @@ impl qobject::Bridge {
         let member_ids = |gid: u32| -> Vec<u32> {
             doc.group_subtree_layers(gid)
                 .into_iter()
-                .filter(|&i| doc.layers.get(i).map(|l| !l.synthetic).unwrap_or(false))
+                .filter(|&i| doc.is_user_layer(i))
                 .map(|i| doc.layers[i].id)
                 .collect()
         };
@@ -277,7 +277,7 @@ impl qobject::Bridge {
             let members: Vec<usize> = doc
                 .group_subtree_layers(gid as u32)
                 .into_iter()
-                .filter(|&i| doc.layers.get(i).map(|l| !l.synthetic).unwrap_or(false))
+                .filter(|&i| doc.is_user_layer(i))
                 .collect();
             return match members.last() {
                 Some(&highest) => (highest.max(1), Some(gid as u32)),
@@ -456,7 +456,7 @@ impl qobject::Bridge {
                         return false;
                     }
                     let mut members = s.doc.group_subtree_layers(gid as u32);
-                    members.retain(|&i| i > 0 && !s.doc.layers[i].synthetic);
+                    members.retain(|&i| i > 0 && s.doc.is_user_layer(i));
                     members.sort_unstable();
                     members == targets // targets 已在上面过滤 i>0 且本身升序
                 })
