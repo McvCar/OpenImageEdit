@@ -36,8 +36,12 @@ Item {
 
     function close(apply) {
         previewTimer.stop()
-        if (targetIndex >= 0 && bridge.rotate_layer_state().length > 0)
-            bridge.rotate_layer_finish(apply, angle, expand, 0)
+        if (targetIndex >= 0 && bridge.rotate_layer_state().length > 0) {
+            const settle = apply
+                ? JSON.stringify({v: 1, deg: angle, expand: expand})
+                : ""
+            bridge.transform_end(apply, 0, settle)
+        }
         targetIndex = -1
         visible = false
     }

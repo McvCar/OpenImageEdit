@@ -370,11 +370,6 @@
 "name": "scale_layer_update"
 },
 {
-"a": 3679,
-"b": 3716,
-"name": "scale_layer_end"
-},
-{
 "a": 3720,
 "b": 3733,
 "name": "set_layer_locked"
@@ -408,11 +403,6 @@
 "a": 3866,
 "b": 3900,
 "name": "drag_translate_update"
-},
-{
-"a": 3902,
-"b": 3946,
-"name": "drag_translate_end"
 },
 {
 "a": 3948,

@@ -51,7 +51,7 @@ def run(tag: str, script: str):
     env["PATH"] = r"D:\Qt\6.8.3\msvc2022_64\bin;" + env.get("PATH", "")
     log = open(os.path.join(d, "run.log"), "w", encoding="utf-8")
     proc = subprocess.Popen(
-        [os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
+        [os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe"), psd,
          "--script=" + script, "--no-restore-tool"],
         stdout=log, stderr=subprocess.STDOUT, env=env)
     try:

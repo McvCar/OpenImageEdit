@@ -701,16 +701,7 @@ pub mod qobject {
         #[qinvokable]
         fn rotate_layer_update(self: Pin<&mut Self>, degrees: f64, expand: bool, mods: i32);
 
-        /// `degrees` = 最终增量角（不必先调 update）；`mods` 带 Shift 时
-        /// 落定角吸附 15°（P1-A）。
-        #[qinvokable]
-        fn rotate_layer_finish(
-            self: Pin<&mut Self>,
-            apply: bool,
-            degrees: f64,
-            expand: bool,
-            mods: i32,
-        );
+        // A2：旋转落定并入 transform_end（最终角度经 settle 传入）。
 
         /// 一次性旋转（角度对话框确认 / 脚本探针）。
         #[qinvokable]
@@ -973,9 +964,7 @@ pub mod qobject {
         #[qinvokable]
         fn nudge_step(self: Pin<&mut Self>, dx: i32, dy: i32);
 
-        /// 落定：结束 GPU、记一条历史、出真实帧。
-        #[qinvokable]
-        fn nudge_end(self: Pin<&mut Self>);
+        // A2：方向键落定并入 transform_end（nudge_active 归属守卫随之迁走）。
 
         // ---- 标记（markup annotations）----
 
@@ -1193,8 +1182,10 @@ pub mod qobject {
             mods: i32,
             disp_scale: f64,
         ) -> bool;
+        /// 手势唯一收尾入口。`settle` 是松手瞬间的最终框 / 角度 JSON
+        /// （移动传空串），因为 QML 的 16/60ms 节流会让会话里只留上一帧。
         #[qinvokable]
-        fn transform_end(self: Pin<&mut Self>, commit: bool, mods: i32) -> bool;
+        fn transform_end(self: Pin<&mut Self>, commit: bool, mods: i32, settle: QString) -> bool;
         /// ★P1-A：缩放手势语义求解（锁比例 / 从中心 / 斜切 / 吸附都在
         /// Rust 解出），返回 `{"x","y","w","h","fx","fy","kx","ky","cx","cy"}`。
         #[qinvokable]
@@ -1333,8 +1324,7 @@ pub mod qobject {
         #[qinvokable]
         fn drag_translate_update(self: Pin<&mut Self>, dx: i32, dy: i32);
 
-        #[qinvokable]
-        fn drag_translate_end(self: Pin<&mut Self>, commit: bool);
+        // A2：移动落定并入 transform_end。
 
         // ---- 图层缩放拖拽实时预览 ----
 
@@ -1360,25 +1350,7 @@ pub mod qobject {
             center_dy: f64,
         );
 
-        /// `w` / `h` are always positive; `flip_x` / `flip_y` say the handle
-        /// was dragged past the opposite edge, so the bitmap mirrors.
-        /// `edges` 是本次被拖动的边位掩码（1 左 / 4 右 / 8 上 / 32 下），
-        /// 未列出的边在对侧锚定 —— 旋转过的图层靠它反解 scale（不再烘焙）。
-        /// `skew_x` / `skew_y` 非零 = 斜切手势落定（P1-A），走 skew 分支。
-        #[qinvokable]
-        fn scale_layer_end(
-            self: Pin<&mut Self>,
-            commit: bool,
-            w: i32,
-            h: i32,
-            ox: i32,
-            oy: i32,
-            flip_x: bool,
-            flip_y: bool,
-            edges: i32,
-            skew_x: f64,
-            skew_y: f64,
-        );
+        // A2：缩放落定并入 transform_end（最终框经 settle 传入）。
 
         // ---- 批量重命名 (Batch Rename) ----
 

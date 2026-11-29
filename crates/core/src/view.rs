@@ -134,10 +134,10 @@ impl ViewTransform {
     pub fn display_size(self) -> Size {
         let w = self.scale_physical() / self.dpr;
         Size::new(
-            ((self.canvas.width as f64 * w).round() as u64)
-                .clamp(1, MAX_DISPLAY_EDGE as u64) as u32,
-            ((self.canvas.height as f64 * w).round() as u64)
-                .clamp(1, MAX_DISPLAY_EDGE as u64) as u32,
+            ((self.canvas.width as f64 * w).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
+                as u32,
+            ((self.canvas.height as f64 * w).round() as u64).clamp(1, MAX_DISPLAY_EDGE as u64)
+                as u32,
         )
     }
 
@@ -218,7 +218,9 @@ mod tests {
         // dependency — a tiny LCG keeps core's test deps unchanged.
         let mut seed: u64 = 0x1234_5678_9abc_def0;
         let mut next = || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((seed >> 11) as f64) / ((1u64 << 53) as f64)
         };
         for _ in 0..1000 {
@@ -238,7 +240,9 @@ mod tests {
     fn round_trip_canvas_logical_canvas() {
         let mut seed: u64 = 0xfeed_face_dead_beef;
         let mut next = || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((seed >> 11) as f64) / ((1u64 << 53) as f64)
         };
         for _ in 0..1000 {

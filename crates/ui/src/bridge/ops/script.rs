@@ -1,5 +1,6 @@
 //! 探针脚本引擎：`--script=op;op;...` 自动化路径。
 use super::super::*;
+use super::settle::{rotate_settle_json, scale_settle_json};
 
 impl qobject::Bridge {
     pub(in crate::bridge) fn run_script(mut self: Pin<&mut Self>, script: &str) {
@@ -836,7 +837,8 @@ impl qobject::Bridge {
                         let (dx, dy) = (n[0].round() as i32, n[1].round() as i32);
                         self.as_mut().drag_translate_begin();
                         self.as_mut().drag_translate_update(dx, dy);
-                        self.as_mut().drag_translate_end(true);
+                        self.as_mut()
+                            .transform_end(true, 0, QString::from(""));
                         println!(
                             "{{\"phase\":\"ui\",\"event\":\"move-layer\",\"dx\":{dx},\"dy\":{dy}}}"
                         );
@@ -953,8 +955,11 @@ impl qobject::Bridge {
                         self.as_mut().scale_layer_update(
                             w, h, x, y, false, false, kx, ky, cx, cy,
                         );
-                        self.as_mut().scale_layer_end(
-                            true, w, h, x, y, false, false, edges, kx, ky,
+                        let settle = scale_settle_json(
+                            w, h, x, y, false, false, edges, kx, ky,
+                        );
+                        self.as_mut().transform_end(
+                            true, 0, QString::from(settle.as_str()),
                         );
                         println!(
                             "{{\"phase\":\"ui\",\"event\":\"skew-layer\",\"kx\":{kx:.6},\
@@ -1044,7 +1049,10 @@ impl qobject::Bridge {
                         };
                         self.as_mut().scale_layer_begin();
                         self.as_mut().scale_layer_update(w, h, ox, oy, false, false, 0.0, 0.0, 0.0, 0.0);
-                        self.as_mut().scale_layer_end(true, w, h, ox, oy, false, false, 0, 0.0, 0.0);
+                        let settle =
+                            scale_settle_json(w, h, ox, oy, false, false, 0, 0.0, 0.0);
+                        self.as_mut()
+                            .transform_end(true, 0, QString::from(settle.as_str()));
                         println!(
                             "{{\"phase\":\"ui\",\"event\":\"scale-layer\",\"w\":{w},\"h\":{h},\
                              \"ox\":{ox},\"oy\":{oy}}}"
@@ -1194,7 +1202,9 @@ impl qobject::Bridge {
                                 let t = i as f64 / 5.0;
                                 self.as_mut().transform_update(0, cx + dx * t, cy + dy * t, 0, dscale);
                             }
-                            let landed = self.as_mut().transform_end(true, 0);
+                            let landed = self
+                                .as_mut()
+                                .transform_end(true, 0, QString::from(""));
                             println!(
                                 "{{\"phase\":\"ui\",\"event\":\"gpu-gesture\",\"began\":{began},\
                                  \"landed\":{landed},\"dx\":{dx},\"dy\":{dy}}}"
@@ -1229,11 +1239,12 @@ impl qobject::Bridge {
                         let t = i as f64 / steps.max(1) as f64;
                         self.as_mut().nudge_step((dx as f64 * t).round() as i32,
                                                  (dy as f64 * t).round() as i32);
-                        // 落定前抓 GPU 帧位移：nudge_end 会 gpu_end 把 rect 归零，
-                        // 探针靠它验证快路径帧与 CPU 落定帧同位置（不弹回）。
+                        // 落定前抓 GPU 帧位移：transform_end 会 gpu_end 把 rect
+                        // 归零，探针靠它验证快路径帧与 CPU 落定帧同位置（不弹回）。
                         gpu_rect_last = self.gpu_rect_json().to_string();
                     }
-                    self.as_mut().nudge_end();
+                    self.as_mut()
+                        .transform_end(true, 0, QString::from(""));
                     let off = {
                         let guard = self.session.borrow();
                         guard.as_ref().and_then(|s| {
@@ -1273,8 +1284,9 @@ impl qobject::Bridge {
                             self.as_mut()
                                 .transform_update(0, cx + dx * t, cy + dy * t, mods, 1.0);
                         }
-                        self.as_mut().drag_translate_end(true);
-                        let landed = self.as_mut().transform_end(true, mods);
+                        let landed = self
+                            .as_mut()
+                            .transform_end(true, mods, QString::from(""));
                         let (off, guides) = {
                             let guard = self.session.borrow();
                             match guard.as_ref() {
@@ -1360,8 +1372,11 @@ impl qobject::Bridge {
                                 self.as_mut().scale_layer_update(
                                     tw, th, tx, ty, false, false, 0.0, 0.0, 0.0, 0.0,
                                 );
-                                self.as_mut().scale_layer_end(
-                                    true, tw, th, tx, ty, false, false, 0, 0.0, 0.0,
+                                let settle = scale_settle_json(
+                                    tw, th, tx, ty, false, false, 0, 0.0, 0.0,
+                                );
+                                self.as_mut().transform_end(
+                                    true, mods, QString::from(settle.as_str()),
                                 );
                             }
                             (begun, begun)
@@ -1369,7 +1384,10 @@ impl qobject::Bridge {
                         2 => {
                             self.as_mut().rotate_layer_begin(primary, expand);
                             self.as_mut().rotate_layer_update(a, expand, mods);
-                            self.as_mut().rotate_layer_finish(true, a, expand, mods);
+                            let settle = rotate_settle_json(a, expand);
+                            self.as_mut().transform_end(
+                                true, mods, QString::from(settle.as_str()),
+                            );
                             (true, true)
                         }
                         _ => {
@@ -1388,9 +1406,10 @@ impl qobject::Bridge {
                                         1.0,
                                     );
                                 }
-                                self.as_mut().drag_translate_end(true);
                             }
-                            let landed = self.as_mut().transform_end(true, mods);
+                            let landed = self
+                                .as_mut()
+                                .transform_end(true, mods, QString::from(""));
                             (begun, landed)
                         }
                     };
@@ -2034,7 +2053,10 @@ impl qobject::Bridge {
                         let mods = n.get(2).copied().unwrap_or(0.0) as i32;
                         let base = self.as_mut().rotate_layer_begin(ix, true);
                         self.as_mut().rotate_layer_update(deg, true, mods);
-                        self.as_mut().rotate_layer_finish(true, deg, true, mods);
+                        let settle = rotate_settle_json(deg, true);
+                        self.as_mut().transform_end(
+                            true, mods, QString::from(settle.as_str()),
+                        );
                         let rot = {
                             let guard = self.session.borrow();
                             guard
@@ -2087,7 +2109,10 @@ impl qobject::Bridge {
                         let mods = n.get(3).copied().unwrap_or(0.0) as i32;
                         self.as_mut().rotate_layer_begin(ix, true);
                         self.as_mut().rotate_layer_update(deg, expand, mods);
-                        self.as_mut().rotate_layer_finish(true, deg, expand, mods);
+                        let settle = rotate_settle_json(deg, expand);
+                        self.as_mut().transform_end(
+                            true, mods, QString::from(settle.as_str()),
+                        );
                         println!(
                             "{{\"phase\":\"ui\",\"event\":\"rotate-handle\",\"degrees\":{deg:.2}}}"
                         );

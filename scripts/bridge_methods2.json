@@ -438,12 +438,6 @@
 "pub": true
 },
 {
-"a": 3651,
-"b": 3688,
-"name": "scale_layer_end",
-"pub": true
-},
-{
 "a": 3692,
 "b": 3705,
 "name": "set_layer_locked",
@@ -483,12 +477,6 @@
 "a": 3838,
 "b": 3872,
 "name": "drag_translate_update",
-"pub": true
-},
-{
-"a": 3874,
-"b": 3918,
-"name": "drag_translate_end",
 "pub": true
 },
 {

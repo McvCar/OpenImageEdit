@@ -457,8 +457,8 @@ Item {
                                            0, host.toDispScale())
                 }
             } else if (host.scaleW > 0) {
+                // A2：落定统一由 commitLayerScale 里的 transform_end 完成。
                 host.commitLayerScale()
-                bridge.transform_end(true, 0)
             }
         }
     }

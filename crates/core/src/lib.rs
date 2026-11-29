@@ -1743,7 +1743,7 @@ mod paint_tests {
     }
 
     /// 用户"转一圈"：四次松手提交，每次都以未插值的原图 + 累计角度重算
-    /// （`rotate_layer_finish` 的 keep 分支就是这样推进 `RotateOrigin` 的）。
+    /// （旋转收尾的 keep 分支就是这样推进 `RotateOrigin` 的）。
     /// 一圈之后尺寸、偏移、像素都必须回到出发点。
     #[test]
     fn full_turn_over_origin_returns_to_start() {

@@ -453,7 +453,7 @@ Item {
     // Rust：被拖的边贴目标、对侧锚点不动；旋转过的图层靠它反解 scale。
     property int scaleEdges: 0
     // P1-A：Ctrl+拖边的斜切量与对侧锚定补偿（transform_solve_scale 解出，
-    // 原样透传给 scale_layer_update / scale_layer_end；非斜切手势恒 0）。
+    // 原样透传给 scale_layer_update 与统一收尾；非斜切手势恒 0）。
     property real scaleSkewX: 0
     property real scaleSkewY: 0
     property real scaleCenterDx: 0
@@ -1637,11 +1637,15 @@ function commitLayerScale() {
         if (root.scaleRatioLocked && !root.scaleFlipX && !root.scaleFlipY
                 && root.scaleStartRatio > 0)
             hImg = Math.max(1, Math.round(wImg / root.scaleStartRatio))
-        bridge.scale_layer_end(
-            true, wImg, hImg,
-            Math.round(root.scaleX / s), Math.round(root.scaleY / s),
-            root.scaleFlipX, root.scaleFlipY, root.scaleEdges,
-            root.scaleSkewX, root.scaleSkewY)
+        // A2：等比高度反解在 QML 完成（Rust 会话里只有上一帧的框），
+        // 最终值随 settle 一次交给 transform_end。
+        const settle = JSON.stringify({
+            v: 1, w: wImg, h: hImg,
+            ox: Math.round(root.scaleX / s), oy: Math.round(root.scaleY / s),
+            fx: root.scaleFlipX, fy: root.scaleFlipY, edges: root.scaleEdges,
+            kx: root.scaleSkewX, ky: root.scaleSkewY
+        })
+        bridge.transform_end(true, 0, settle)
     }
     root.scaleX = 0; root.scaleY = 0; root.scaleW = 0; root.scaleH = 0
     root.scaleFlipX = false; root.scaleFlipY = false
@@ -1654,7 +1658,7 @@ function commitLayerScale() {
 function cancelLayerScale() {
     view.canvasSurface.scaleTimer.stop()
     if (root.scaleW > 0)
-        bridge.scale_layer_end(false, 0, 0, 0, 0, false, false, 0, 0, 0)
+        bridge.transform_end(false, 0, "")
     root.scaleX = 0; root.scaleY = 0; root.scaleW = 0; root.scaleH = 0
     root.scaleFlipX = false; root.scaleFlipY = false
     root.scaleEdges = 0
@@ -2429,7 +2433,11 @@ function finishLayerRotate(apply, mods) {
     root.rotating = false
     // 松手时可能还有一帧没算：把最终角度交给 finish，由它决定复用还是重算。
     // P1-A：Shift 吸角与拖动帧同一语义（Rust 按累计角吸附）。
-    bridge.rotate_layer_finish(apply, root.rotateAnglePreview, true, mods || 0)
+    // A2：最终角度是松手那一刻的值（最后一帧可能还没画出来），随 settle 传入。
+    const settle = apply
+        ? JSON.stringify({v: 1, deg: root.rotateAnglePreview, expand: true})
+        : ""
+    bridge.transform_end(apply, mods || 0, settle)
     const ix = bridge.selected_layer
     const f = root.rotateFrames[ix]
     // 框的宽高始终沿用"旋转前"那一份，只在角度上累加；这里绝不能用
@@ -2478,7 +2486,7 @@ Timer {
     onTriggered: {
         if (!root.nudging)
             return
-        bridge.nudge_end()
+        bridge.transform_end(true, 0, "")
         root.nudging = false
     }
 }
@@ -4103,7 +4111,7 @@ Timer {
         sent += 1
         bridge.rotate_layer_update(angle, true, 0)
         if (sent >= 40) {
-            bridge.rotate_layer_finish(false, 0, true, 0)
+            bridge.transform_end(false, 0, "")
             bridge.mark("dragchurn:" + sent + " frames")
             Qt.quit()
         }
@@ -4153,7 +4161,7 @@ Timer {
         for (let i = 1; i <= n; ++i)
             bridge.rotate_layer_update(i * 1.5, true, 0)
         const t1 = Date.now()
-        bridge.rotate_layer_finish(false, 0, true, 0)
+        bridge.transform_end(false, 0, "")
         bridge.mark("rotate-bench:" + ((t1 - t0) / n).toFixed(1) + "ms/frame")
         Qt.quit()
     }

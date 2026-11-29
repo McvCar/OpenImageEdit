@@ -719,8 +719,8 @@ Item {
                     }
                     bridge.transform_update(0, pf[0], pf[1],
                                             liveMods, host.toDispScale())
-                    bridge.drag_translate_end(true)
-                    bridge.transform_end(true, liveMods)
+                    // A2：落定只有 transform_end 一个入口（移动无需 settle）。
+                    bridge.transform_end(true, liveMods, "")
                     if (host.pasteFloating)
                         host.floatingOps += 1
                 }
@@ -835,8 +835,7 @@ Item {
                 pickDrag = false
                 pickMoved = false
                 liveTimer.stop()
-                bridge.drag_translate_end(false)
-                bridge.transform_end(false, gestureMods)
+                bridge.transform_end(false, gestureMods, "")
             }
             if (moveSelActive) {
                 moveSelActive = false

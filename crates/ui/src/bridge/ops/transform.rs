@@ -448,34 +448,8 @@ impl qobject::Bridge {
         self.as_mut().drag_translate_update(dx, dy);
     }
 
-    /// 停手后落定。若手势已被其它操作（鼠标拖动 / 缩放 / 旋转）接管，
-    /// live 会话已不是本 nudge 建立的，此时**不能**调 `drag_translate_end`
-    /// ——它会误关掉新手势的 GPU 并把别人的位移当成自己的提交。
-    pub fn nudge_end(mut self: Pin<&mut Self>) {
-        let still_ours = self
-            .session
-            .borrow()
-            .as_ref()
-            .map(|s| {
-                s.nudge_active
-                    && (matches!(s.transform, Some(TransformSession::Move { .. }))
-                        || s.batch_kind() == Some(BATCH_MOVE))
-            })
-            .unwrap_or(false);
-        if !still_ours {
-            // 会话已被别的手势接管：只清标记，绝不碰 GPU / 文档。
-            if let Some(session) = self.session.borrow_mut().as_mut() {
-                session.nudge_active = false;
-            }
-            return;
-        }
-        if let Some(session) = self.session.borrow_mut().as_mut() {
-            session.nudge_active = false;
-        }
-        // drag_translate_end 内部已做 gpu_end + set_gpu_live(false)，并产出
-        // 真实落定帧（QML 侧等新帧上屏再淡出 GPU 纹理）。
-        self.as_mut().drag_translate_end(true);
-    }
+    // A2：方向键的落定已并入 `ops::settle::Bridge::transform_end`，
+    // 归属守卫（nudge_active）也随之迁走；这里只留起手与推进。
 
     pub fn transform_begin(
         mut self: Pin<&mut Self>,
@@ -549,7 +523,7 @@ impl qobject::Bridge {
                 // ★缩放 / 旋转必须**先撤掉 Tier 1 的两纹理**：`gpuLive` 期间
                 //   QML 把 CPU 预览整层设成 opacity 0，屏幕上只剩 static（活动
                 //   层是隐藏的 = 纯背景）+ 停在旧矩形的 active 纹理。上一次移动
-                //   手势若没干净收尾（释放丢了 / 只走了 drag_translate_end），
+                //   手势若没干净收尾（释放丢了 / 漏了统一收尾），
                 //   这两个纹理就会盖住实时缩放帧：用户看到的是「拖的时候图层被
                 //   背景挡住、松手也不变大」，再移动一次（gpu_begin 重建纹理）
                 //   才恢复正常。这里无条件清掉，缩放永远走 CPU 合成。
@@ -892,33 +866,7 @@ impl qobject::Bridge {
         QString::from(text.as_str())
     }
 
-    /// 手势收尾：清提示线、结束统一会话。`commit=false` 走 transform_abort。
-    pub fn transform_end(mut self: Pin<&mut Self>, commit: bool, mods: i32) -> bool {
-        {
-            let mut guard = self.session.borrow_mut();
-            if let Some(session) = guard.as_mut() {
-                session.mods = mods;
-                session.snap = SnapResult::default();
-                session.snap_statics.clear();
-                session.gesture = -1;
-                session.gpu_end();
-            }
-        }
-        self.as_mut().set_gpu_live(false);
-        if !commit {
-            return self.as_mut().transform_abort();
-        }
-        // 真正的落定仍由旧 *_end 完成（它们内部已统一到 SetLayerTransform），
-        // 这样 QML 只需在 release 时按手势类型再调一次对应收尾。
-        //
-        // ★这里必须是**真实渲染**，不能用「可重用」的 zoom 刷新：活帧手势
-        //   期间文档是**实时写**的（offset / 像素都动过），`edit_epoch` 却
-        //   故意没变（手势不记历史）；按 epoch 判重用会把拖动前那一帧顶上去
-        //   ——「松手后画面还停在原位」。重复合成一次（`*_end` 里已有一次）
-        //   是既有代价，缩放 / 旋转路径一直如此。
-        self.as_mut().refresh_preview();
-        true
-    }
+    // A2：手势收尾已迁到 `ops::settle`，本文件只保留 begin / update / 求解。
 
     /// P0-5 数值面板写回：一次调用 = 一条 SetLayerTransform 历史。
     /// X/Y/W/H 都是变换后外接框（D10），写 W/H 时 rotation 保持不变（R10）。

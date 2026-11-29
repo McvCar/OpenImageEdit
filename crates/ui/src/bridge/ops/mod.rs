@@ -20,6 +20,7 @@ pub(super) mod rename;
 pub(super) mod script;
 pub(super) mod selection;
 pub(super) mod settings;
+pub(super) mod settle;
 pub(super) mod shell;
 pub(super) mod sysclip;
 pub(super) mod transform;

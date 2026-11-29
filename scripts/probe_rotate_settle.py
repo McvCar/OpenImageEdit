@@ -25,7 +25,7 @@ import sys
 from PIL import Image, ImageChops, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "target", "debug", "imageedit.exe")
+EXE = os.environ.get("IMAGEEDIT_EXE") or os.path.join(ROOT, "target", "debug", "imageedit.exe")
 TMP = os.path.join(os.environ.get("TEMP", "."), "probe_rotate_settle")
 
 ok = True
