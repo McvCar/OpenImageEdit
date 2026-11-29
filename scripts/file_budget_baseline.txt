@@ -15,11 +15,11 @@ crates/decode/src/psd_write.rs 2098
 crates/render/src/layers.rs 833
 crates/render/src/tests.rs 878
 crates/ui/qml/RenameWindow.qml 1508
-crates/ui/qml/editor/EditorContent.qml 4238
+crates/ui/qml/editor/EditorContent.qml 4262
 crates/ui/qml/panels/CanvasSurface.qml 1815
 crates/ui/qml/panels/LayerPanel.qml 2088
-crates/ui/src/bridge/mod.rs 2519
-crates/ui/src/bridge/ops/document.rs 1266
+crates/ui/src/bridge/mod.rs 2554
+crates/ui/src/bridge/ops/document.rs 1298
 crates/ui/src/bridge/ops/layer_cmds.rs 1086
 crates/ui/src/bridge/ops/layers.rs 1228
 crates/ui/src/bridge/ops/paint.rs 1037

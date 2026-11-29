@@ -380,6 +380,23 @@ pub mod qobject {
         #[qinvokable]
         fn update_save_quality(self: Pin<&mut Self>, value: i32);
 
+        // ---- B7：后台完成唤醒信号 ----
+        // worker 线程把结果发进 channel 后，用 CxxQtThread queued 回 GUI 线程
+        // emit 这些信号；QML 收到后立刻 drain 一次（复用 poll_* 的落定逻辑，
+        // 零重复）。原来的 50ms poll Timer 保留作 fallback：信号丢/连接晚于
+        // 结果到达时仍能把结果落地（R7 风险受控）。
+        #[qsignal]
+        fn decode_ready(self: Pin<&mut Self>);
+
+        #[qsignal]
+        fn psd_layers_ready(self: Pin<&mut Self>);
+
+        #[qsignal]
+        fn save_ready(self: Pin<&mut Self>);
+
+        #[qsignal]
+        fn thumbs_ready(self: Pin<&mut Self>);
+
         /// Drain the background decode job: applies the finished result on
         /// the UI thread (no-op while the decode thread is still running).
         #[qinvokable]
@@ -1417,6 +1434,10 @@ pub mod qobject {
         #[qinvokable]
         fn open_batch_rename_tool(self: Pin<&mut Self>);
     }
+
+    // B7：允许后台 worker 线程用 CxxQtThread 把结果 queued 回 GUI 线程，
+    // 由 GUI 线程 emit qsignal（Qt 信号必须在对象所属线程发射）。
+    impl cxx_qt::Threading for Bridge {}
 }
 
 impl Default for AppConfig {
@@ -2101,11 +2122,26 @@ impl qobject::Bridge {
         // 保真模式：阶段 1 只解合并图，阶段 2 完全不启动 —— 打开快、内存省，
         // 而且画面本来就是 Photoshop 的成品。用户点「进入分层编辑」时才解析。
         // IMAGEEDIT_AUTO_LAYERED 是给旧探针保留的回归钩子。
+        // B7：psd stage-2 进度/完成 → queued emit psd_layers_ready。
+        // 注意：这里要用 decode 的 wake 之外再取一个（queue 闭包不能复用同一个
+        // 移动捕获），由同一个 CxxQtThread clone 出两份即可。
+        let wake_psd = cxx_qt::Threading::qt_thread(self.as_ref().get_ref());
         let layer_job = if auto_layered_requested() {
-            spawn_psd_layer_job(&thread_path, opts)
+            spawn_psd_layer_job(
+                &thread_path,
+                opts,
+                Some(Box::new(move || {
+                    let _ = wake_psd.queue(|mut obj| {
+                        crate::emit!("{{\"phase\":\"ui\",\"event\":\"b7-wake\",\"kind\":\"psd\"}}");
+                        obj.as_mut().psd_layers_ready()
+                    });
+                })),
+            )
         } else {
             None
         };
+        // B7：worker 完成 → queued emit decode_ready（poll Timer 保留兜底）。
+        let wake = cxx_qt::Threading::qt_thread(self.as_ref().get_ref());
         std::thread::spawn(move || {
             let t0 = Instant::now();
             let result = decode_path(&thread_path, opts).map_err(|e| e.to_string());
@@ -2115,6 +2151,10 @@ impl qobject::Bridge {
                 result: result.map(|d| (d, ms)),
                 layer_job,
                 intent: crate::bridge::session::DecodeIntent::Open,
+            });
+            let _ = wake.queue(|mut obj| {
+                crate::emit!("{{\"phase\":\"ui\",\"event\":\"b7-wake\",\"kind\":\"decode\"}}");
+                obj.as_mut().decode_ready()
             });
         });
         // Dropping the previous receiver (if any) discards its result.

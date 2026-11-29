@@ -42,8 +42,10 @@ pub(in crate::bridge) fn spawn(path: &Path) {
     let (tx, rx) = mpsc::channel::<DecodeMsg>();
     // 保真模式下阶段 2 不启动：阶段 1 的合并图就是最终显示内容。
     // 只有旧探针（IMAGEEDIT_AUTO_LAYERED）才在预热时并行解析分层。
+    // 预热在窗口创建前跑，没有 Bridge handle 可唤醒；结果留在 rx 里由
+    // load_path claim 后交给 poll Timer 落地（B7 信号唤醒仅覆盖窗口内作业）。
     let layer_job = if super::auto_layered_requested() {
-        spawn_psd_layer_job(&thread_path, opts)
+        spawn_psd_layer_job(&thread_path, opts, None)
     } else {
         None
     };

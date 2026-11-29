@@ -75,6 +75,9 @@ impl qobject::Bridge {
         let (tx, rx) = mpsc::channel::<DecodeMsg>();
         let thread_path = path.clone();
         let opts = self.decode_opts();
+        // B7：worker 完成后 queued 回 GUI 线程 emit decode_ready；QML 收到
+        // 信号立即 drain 一次。poll Timer 保留作 fallback（R7 风险受控）。
+        let wake = cxx_qt::Threading::qt_thread(self.as_ref().get_ref());
         std::thread::spawn(move || {
             let t0 = Instant::now();
             let result = decode_path(&thread_path, opts).map_err(|e| e.to_string());
@@ -84,6 +87,11 @@ impl qobject::Bridge {
                 result: result.map(|d| (d, ms)),
                 layer_job: None,
                 intent: DecodeIntent::InsertAsLayer,
+            });
+            let _ = wake.queue(|mut obj| {
+                // 闭包在 GUI 线程执行：记录一次，供 B7 唤醒路径探针断言。
+                crate::emit!("{{\"phase\":\"ui\",\"event\":\"b7-wake\",\"kind\":\"decode\"}}");
+                obj.as_mut().decode_ready()
             });
         });
         *self.decode_job.borrow_mut() = Some(rx);
@@ -297,7 +305,20 @@ impl qobject::Bridge {
             }
         };
         let (doc, epoch, session_id, quality, format, patch) = prepared;
-        let rx = spawn_save_job(&doc, format, quality, patch);
+        // B7：save worker 完成 → queued emit save_ready。
+        let wake = cxx_qt::Threading::qt_thread(self.as_ref().get_ref());
+        let rx = spawn_save_job(
+            &doc,
+            format,
+            quality,
+            patch,
+            Some(Box::new(move || {
+                let _ = wake.queue(|mut obj| {
+                    crate::emit!("{{\"phase\":\"ui\",\"event\":\"b7-wake\",\"kind\":\"save\"}}");
+                    obj.as_mut().save_ready()
+                });
+            })),
+        );
         *self.save_job.borrow_mut() = Some(SaveJob {
             path,
             format,
@@ -810,7 +831,18 @@ impl qobject::Bridge {
             return;
         };
         let opts = self.decode_opts();
-        let Some(job) = spawn_psd_layer_job(&path, opts) else {
+        // B7：psd stage-2 进度/完成 → queued emit psd_layers_ready。
+        let wake = cxx_qt::Threading::qt_thread(self.as_ref().get_ref());
+        let Some(job) = spawn_psd_layer_job(
+            &path,
+            opts,
+            Some(Box::new(move || {
+                let _ = wake.queue(|mut obj| {
+                    crate::emit!("{{\"phase\":\"ui\",\"event\":\"b7-wake\",\"kind\":\"psd\"}}");
+                    obj.as_mut().psd_layers_ready()
+                });
+            })),
+        ) else {
             self.as_mut()
                 .set_status(QString::from("当前文件不是可分层的 PSD"));
             return;

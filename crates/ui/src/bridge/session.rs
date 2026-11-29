@@ -509,6 +509,7 @@ pub(in crate::bridge) struct DecodeMsg {
 pub(in crate::bridge) fn spawn_psd_layer_job(
     path: &Path,
     opts: decode::DecodeOptions,
+    wake: Option<Box<dyn Fn() + Send>>,
 ) -> Option<mpsc::Receiver<PsdLayerMsg>> {
     if !is_psd_path(path) {
         return None;
@@ -554,6 +555,10 @@ pub(in crate::bridge) fn spawn_psd_layer_job(
                     }
                     if done == 0 || done == total || done % step == 0 {
                         let _ = tx.send(PsdLayerMsg::Progress { done, total });
+                        // B7：进度也要唤醒 GUI（poll Timer 保留兜底）。
+                        if let Some(w) = wake.as_ref() {
+                            w();
+                        }
                     }
                     if !nap.is_zero() {
                         std::thread::sleep(nap);
@@ -580,6 +585,9 @@ pub(in crate::bridge) fn spawn_psd_layer_job(
             elapsed_ms: t0.elapsed().as_millis().min(u64::MAX as u128) as u64,
             thumbs,
         });
+        if let Some(w) = wake.as_ref() {
+            w();
+        }
     });
     Some(rx)
 }
@@ -637,6 +645,7 @@ pub(in crate::bridge) fn spawn_save_job(
     format: SaveFormat,
     quality: u8,
     patch: Option<PsdPatch>,
+    wake: Option<Box<dyn Fn() + Send>>,
 ) -> mpsc::Receiver<SaveMsg> {
     let snapshot = doc.clone();
     let (tx, rx) = mpsc::channel::<SaveMsg>();
@@ -691,6 +700,10 @@ pub(in crate::bridge) fn spawn_save_job(
             is_psd: matches!(format, SaveFormat::Psd),
             patched,
         });
+        // B7：结果已入队 → 唤醒 GUI 线程 drain（poll Timer 保留兜底）。
+        if let Some(w) = wake.as_ref() {
+            w();
+        }
     });
     rx
 }

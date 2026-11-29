@@ -66,6 +66,30 @@ Item {
     }
     signal windowFitRequested()
 
+    // B7：后台作业完成 → worker 线程 queued 回 GUI 线程 emit 这些信号，
+    // 这里立即 drain 一次。原来的 50ms poll Timer 保留作 fallback（信号
+    // 连接晚于结果到达 / 丢事件时仍能把结果落地），两条路都调同一 poll_*，
+    // 没有重复落定逻辑。
+    Connections {
+        target: bridge
+        function onDecode_ready() {
+            if (bridge.loading)
+                bridge.poll_decode()
+        }
+        function onPsd_layers_ready() {
+            if (bridge.psdLayersPending)
+                bridge.poll_psd_layers()
+        }
+        function onSave_ready() {
+            if (bridge.saving)
+                bridge.poll_save()
+        }
+        function onThumbs_ready() {
+            if (bridge.thumbsPending)
+                bridge.poll_thumbs()
+        }
+    }
+
     // 用户手动挪过窗口（拖标题栏 / 拖边框）之后，以新位置为"意图中心"，
     // 换图时围着它缩放。程序自己摆位时 adjustingWindow 挡住，不算手动。
     // 全屏/最大化不算（那套几何退出后不该污染普通窗口的中心）。
