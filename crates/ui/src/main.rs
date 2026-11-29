@@ -6,6 +6,7 @@
 pub mod bridge;
 pub mod instance;
 pub mod launch_mode;
+pub mod launch_options;
 pub mod logging;
 pub mod rename;
 
@@ -75,6 +76,14 @@ fn main() {
             "{{\"phase\":\"ui\",\"event\":\"log-dir\",\"path\":\"{}\"}}",
             dir.replace('\\', "/")
         );
+        return;
+    }
+
+    // C6：导出全部 IMAGEEDIT_* 开关及分类/当前状态（诊断用，退出即返回）。
+    if args.iter().any(|a| a == "--dump-env") {
+        for line in launch_options::describe_all() {
+            println!("{line}");
+        }
         return;
     }
 

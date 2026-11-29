@@ -46,7 +46,7 @@ pub fn prewarm_open(path: &Path) {
 /// 改为按需启动，但探针（`probe_psd_layers.py` 的编辑锁 5 条路径）仍要靠这个
 /// 环境变量复现旧路径。用户日常运行不会设置它。
 fn auto_layered_requested() -> bool {
-    std::env::var("IMAGEEDIT_AUTO_LAYERED").is_ok()
+    crate::launch_options::flag("IMAGEEDIT_AUTO_LAYERED")
 }
 
 pub static PROCESS_START: OnceLock<Instant> = OnceLock::new();

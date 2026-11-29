@@ -527,13 +527,12 @@ pub(in crate::bridge) fn spawn_psd_layer_job(
         // the first frame lands, so a start-of-thread sleep would be spent
         // before the editing lock is even raised and would not exercise the
         // lock at all.
-        let per_layer_ms = std::env::var("IMAGEEDIT_PSD_STAGE2_DELAY_MS")
-            .ok()
+        let per_layer_ms = crate::launch_options::value("IMAGEEDIT_PSD_STAGE2_DELAY_MS")
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
         let nap = std::time::Duration::from_millis(per_layer_ms);
-        let force_fail = std::env::var("IMAGEEDIT_PSD_STAGE2_FAIL").is_ok();
-        let profile = std::env::var("IMAGEEDIT_PSD_PROFILE").is_ok();
+        let force_fail = crate::launch_options::flag("IMAGEEDIT_PSD_STAGE2_FAIL");
+        let profile = crate::launch_options::flag("IMAGEEDIT_PSD_PROFILE");
         let mut read_ms = 0u64;
         let mut decode_ms = 0u64;
         let result = if force_fail {
@@ -752,7 +751,7 @@ fn build_psd_patch(
             hash: decode::image_hash(layer.img()),
         }));
     }
-    if std::env::var_os("IMAGEEDIT_PSD_PATCH_TRACE").is_some() {
+    if crate::launch_options::flag("IMAGEEDIT_PSD_PATCH_TRACE") {
         for i in 0..doc.layers.len().min(8) {
             crate::emit!(
                 "{{\"phase\":\"decode\",\"event\":\"patch-map\",\"i\":{i},\"rec\":{:?},\"name\":\"{}\"}}",
@@ -1494,7 +1493,7 @@ impl Session {
                 .ok()
                 .and_then(|bytes| decode::decode_psd_layers(&bytes, opts).ok())
                 .filter(|set| !set.layers.is_empty());
-            if std::env::var_os("IMAGEEDIT_PSD_PROFILE").is_some() {
+            if crate::launch_options::flag("IMAGEEDIT_PSD_PROFILE") {
                 crate::emit!(
                     "{{\"phase\":\"ui\",\"event\":\"psd-sync-layers-ms\",\"value\":{}}}",
                     t_layers.elapsed().as_millis()
