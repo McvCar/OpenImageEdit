@@ -245,6 +245,47 @@ pub enum EditOp {
 }
 
 impl EditOp {
+    /// B5：本条历史持有的近似字节数（主要用于位图快照）。
+    ///
+    /// 精确字节不重要，量级才重要：T0-3 基线显示 4K 图 50 次擦除的工作集
+    /// 峰值 2734MB，瓶颈就是快照类 op 各自持有整份 layers。这里按位图
+    /// `w*h*4` 累加，让 History 能按字节预算淘汰最旧记录。
+    pub fn estimated_bytes(&self) -> usize {
+        fn snapshot_bytes(s: &DocumentSnapshot) -> usize {
+            s.layers
+                .iter()
+                .map(|l| {
+                    l.raster()
+                        .map(|r| r.image.width() as usize * r.image.height() as usize * 4)
+                        .unwrap_or(0)
+                })
+                .sum()
+        }
+        match self {
+            EditOp::CropToSelection { from, .. }
+            | EditOp::ResizeDocument { from, .. }
+            | EditOp::EraseBasePixels { from, .. }
+            | EditOp::ScaleLayer { from, .. } => snapshot_bytes(from),
+            EditOp::AddLayer { layer, .. } | EditOp::RemoveLayer { layer, .. } => layer
+                .raster()
+                .map(|r| r.image.width() as usize * r.image.height() as usize * 4)
+                .unwrap_or(0),
+            EditOp::ReplaceLayer { before, after, .. } => {
+                let b = before
+                    .raster()
+                    .map(|r| r.image.width() as usize * r.image.height() as usize * 4)
+                    .unwrap_or(0);
+                let a = after
+                    .raster()
+                    .map(|r| r.image.width() as usize * r.image.height() as usize * 4)
+                    .unwrap_or(0);
+                b + a
+            }
+            EditOp::Batch(ops) => ops.iter().map(|op| op.estimated_bytes()).sum(),
+            _ => 0,
+        }
+    }
+
     /// 纯分组元数据操作不改像素：`Document::execute/undo/redo` 据此跳过
     /// `edit_epoch`，避免编组 / 解组把预览缓存与原生合成校准一起废掉。
     pub fn is_metadata_only(&self) -> bool {
@@ -889,11 +930,17 @@ impl EditOp {
     }
 }
 
+/// B5：历史字节预算。T0-3 基线（4K 图 50 次擦除）工作集峰值 2734MB，
+/// 512MB 预算足以覆盖常规编辑且不会线性增长；超额从最旧丢弃。
+pub const HISTORY_BYTE_BUDGET: usize = 512 * 1024 * 1024;
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct History {
     pub(crate) undo: Vec<EditOp>,
     pub(crate) redo: Vec<EditOp>,
     pub(crate) limit: usize,
+    /// undo 栈当前持有的近似字节数（按 estimated_bytes 累加）。
+    bytes: usize,
 }
 
 impl History {
@@ -902,6 +949,16 @@ impl History {
             undo: Vec::new(),
             redo: Vec::new(),
             limit,
+            bytes: 0,
+        }
+    }
+
+    /// 从最旧开始丢，直到字节数回到预算内（或栈空）。被丢弃的历史不再可撤销，
+    /// 这是显式的内存/可撤销深度权衡（计划 R4 要求如实反映到 can_undo）。
+    fn trim_bytes(&mut self) {
+        while self.bytes > HISTORY_BYTE_BUDGET && !self.undo.is_empty() {
+            let old = self.undo.remove(0);
+            self.bytes = self.bytes.saturating_sub(old.estimated_bytes());
         }
     }
 
@@ -916,11 +973,33 @@ impl History {
                 return;
             }
         }
+        self.bytes = self.bytes.saturating_add(op.estimated_bytes());
         self.undo.push(op);
         if self.limit > 0 && self.undo.len() > self.limit {
-            self.undo.remove(0);
+            let old = self.undo.remove(0);
+            self.bytes = self.bytes.saturating_sub(old.estimated_bytes());
         }
+        self.trim_bytes();
+        // redo 栈的 op 不计入预算字节（只有 undo 栈持有可撤销内存），
+        // 新 push 让它们失效时直接清空即可。
         self.redo.clear();
+    }
+
+    /// 撤销栈出栈（同步扣字节）。
+    pub(crate) fn pop_undo(&mut self) -> Option<EditOp> {
+        let op = self.undo.pop()?;
+        self.bytes = self.bytes.saturating_sub(op.estimated_bytes());
+        Some(op)
+    }
+
+    /// 重做栈出栈（不涉预算字节，只是把 op 交回调用方重新 push）。
+    pub(crate) fn pop_redo(&mut self) -> Option<EditOp> {
+        self.redo.pop()
+    }
+
+    /// undo 栈近似字节数（诊断 / 探针）。
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 
@@ -934,4 +1013,64 @@ fn is_permutation(order: &[usize]) -> bool {
             true
         }
     })
+}
+
+#[cfg(test)]
+mod history_budget_tests {
+    use super::*;
+
+    fn big_snapshot(bytes_per_layer: usize, layers: usize) -> DocumentSnapshot {
+        let mut snap = DocumentSnapshot {
+            canvas: Size::new(1, 1),
+            view: Rect::new(0, 0, 1, 1),
+            layers: Vec::new(),
+            groups: Vec::new(),
+        };
+        for _ in 0..layers {
+            // 构造占位：用 from_pixel 让 raster 有正确尺寸，字节按 w*h*4 估。
+            let side = ((bytes_per_layer / 4) as f64).sqrt().round().max(1.0) as u32;
+            snap.layers.push(Layer::new(
+                "big",
+                RgbaImage::from_pixel(side, side, image::Rgba([0, 0, 0, 0])),
+            ));
+        }
+        snap
+    }
+
+    #[test]
+    fn estimated_bytes_counts_snapshot_layers() {
+        let op = EditOp::EraseBasePixels {
+            from: big_snapshot(1024 * 1024, 2),
+            selection: SelectionMask::default(),
+        };
+        assert!(op.estimated_bytes() >= 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn byte_budget_drops_oldest_and_reports_can_undo() {
+        let mut h = History::new(1000);
+        // 每条 ~200MB，3 条 600MB 超 512MB 预算 → 最旧一条被丢。
+        for _ in 0..3 {
+            h.push(EditOp::EraseBasePixels {
+                from: big_snapshot(50 * 1024 * 1024, 4),
+                selection: SelectionMask::default(),
+            });
+        }
+        assert_eq!(h.undo.len(), 2, "应丢弃最旧一条");
+        assert!(h.bytes() <= HISTORY_BYTE_BUDGET);
+    }
+
+    #[test]
+    fn pop_undo_keeps_byte_accounting_consistent() {
+        let mut h = History::new(1000);
+        h.push(EditOp::EraseBasePixels {
+            from: big_snapshot(1024 * 1024, 4),
+            selection: SelectionMask::default(),
+        });
+        let before = h.bytes();
+        assert!(before > 0);
+        let op = h.pop_undo().unwrap();
+        assert!(op.estimated_bytes() > 0);
+        assert_eq!(h.bytes(), 0);
+    }
 }

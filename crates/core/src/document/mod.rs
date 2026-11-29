@@ -1285,7 +1285,7 @@ impl Document {
     }
 
     pub fn undo(&mut self) -> Result<(), EditError> {
-        let op = self.history.undo.pop().ok_or(EditError::NothingToUndo)?;
+        let op = self.history.pop_undo().ok_or(EditError::NothingToUndo)?;
         let metadata_only = op.is_metadata_only();
         op.revert(self)?;
         self.history.redo.push(op);
@@ -1296,7 +1296,7 @@ impl Document {
     }
 
     pub fn redo(&mut self) -> Result<(), EditError> {
-        let op = self.history.redo.pop().ok_or(EditError::NothingToRedo)?;
+        let op = self.history.pop_redo().ok_or(EditError::NothingToRedo)?;
         let metadata_only = op.is_metadata_only();
         op.apply(self)?;
         self.history.undo.push(op);
@@ -1318,6 +1318,11 @@ impl Document {
 
     pub fn can_redo(&self) -> bool {
         !self.history.redo.is_empty()
+    }
+
+    /// B5：撤销栈持有的近似字节数（诊断 / 探针验证内存不线性增长）。
+    pub fn history_bytes(&self) -> usize {
+        self.history.bytes()
     }
 
     pub fn selection_layer(&self, selection: &SelectionMask) -> Result<Layer, EditError> {
