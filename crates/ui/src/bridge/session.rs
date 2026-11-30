@@ -1792,7 +1792,10 @@ impl Session {
         let store = TempFrameStore::new(self.id);
         let path = store.preview_path(self.render_count);
         let frame_bytes = bytes.len();
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        // ★360 主动防御会拦「项目目录内未签名 exe 写系统 TEMP 的 imageedit-*.bmp」；
+        // write_frame 真写一次、失败自动降级到 exe 同目录，并返回实际路径给 QML URL。
+        let path =
+            crate::bridge::temp_frames::write_frame(&path, &bytes).map_err(|e| e.to_string())?;
         store.retire_preview(self.render_count, store.preview_keep(frame_bytes));
         crate::emit!(
             "{{\"phase\":\"ui\",\"event\":\"render-profile\",\"composite\":{},\"encode\":{},\"write\":{},\"target\":\"{}x{}\"}}",
@@ -1915,7 +1918,7 @@ impl Session {
                 )
             }
             None => (
-                std::env::temp_dir().join("imageedit-edited.png"),
+                crate::bridge::temp_frames::temp_dir().join("imageedit-edited.png"),
                 SaveFormat::Image(Format::Png),
             ),
         }

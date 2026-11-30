@@ -508,11 +508,13 @@ impl qobject::Bridge {
         {
             let mut cache = self.thumb_cache.borrow_mut();
             for (sid, lid, epoch, img) in batch {
-                let path =
-                    std::env::temp_dir().join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
-                if img.save(&path).is_err() {
+                let path = crate::bridge::temp_frames::temp_dir()
+                    .join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
+                let Ok(path) = crate::bridge::temp_frames::write_via(&path, |p| {
+                    img.save(p).map_err(std::io::Error::other)
+                }) else {
                     continue;
-                }
+                };
                 let key = (sid, lid);
                 if let Some((_, _, old)) = cache.get(&key) {
                     if old != &path {

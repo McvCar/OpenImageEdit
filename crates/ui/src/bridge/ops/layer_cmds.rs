@@ -671,10 +671,13 @@ impl qobject::Bridge {
             };
             layer.thumbnail(THUMB_EDGE)
         };
-        let path = std::env::temp_dir().join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
-        if thumb.save(&path).is_err() {
+        let path = crate::bridge::temp_frames::temp_dir()
+            .join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
+        let Ok(path) = crate::bridge::temp_frames::write_via(&path, |p| {
+            thumb.save(p).map_err(std::io::Error::other)
+        }) else {
             return QString::default();
-        }
+        };
         let url = file_url(&path);
         {
             let mut cache = self.thumb_cache.borrow_mut();

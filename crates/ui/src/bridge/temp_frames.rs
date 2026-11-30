@@ -8,8 +8,61 @@
 //! 1. 只删**自己命名空间**（sid 前缀）的文件，不碰其它进程/会话。
 //! 2. 删除永远在**新帧发布之后**（调用方先写新文件、再调 retire_*）。
 //! 3. 环形保留按字节预算（总占用 ≤96MB），至少留 3 帧给双缓冲 + 在途解码。
+//!
+//! ★360/管家类主动防御会拦截「开发目录里未签名 exe 写系统 %TEMP% 下的
+//! imageedit-*.bmp」（os error 5），但允许同一进程写自己目录下的文件。
+//! `write_frame()` 先写 `temp_dir()`（尊重 TEMP 环境变量，探针隔离照常工作），
+//! 失败则自动降级到 exe 同目录的 `.imageedit-frames/` 并返回**实际写入路径**，
+//! 调用方拿它生成 QML URL。探测文件名不可靠（360 按具体目标路径拦截），所以
+//! 用「真写一次、失败才降级」而不是预探测。
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// 降级目录（exe 同目录，进程级只算一次）。
+static FALLBACK_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 运行时临时目录：直接取系统 TEMP（尊重 TEMP/TMP 环境变量，探针靠它隔离帧）。
+pub(in crate::bridge) fn temp_dir() -> PathBuf {
+    std::env::temp_dir()
+}
+
+fn fallback_dir() -> &'static Path {
+    FALLBACK_DIR.get_or_init(|| {
+        let sys = std::env::temp_dir();
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join(".imageedit-frames")))
+            .filter(|d| std::fs::create_dir_all(d).is_ok())
+            .unwrap_or(sys)
+    })
+}
+
+/// 写一个临时帧文件，返回**实际写入的路径**。
+///
+/// 先写 `path`（正常是 `%TEMP%/imageedit-*`）；被主动防御拦截（os error 5）
+/// 时自动改写到 exe 同目录的 `.imageedit-frames/` 同名文件。这样探针用自设
+/// TEMP 隔离帧的场景不受影响，360 环境也能正常预览。
+pub(in crate::bridge) fn write_frame(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    write_via(path, |p| std::fs::write(p, bytes))
+}
+
+/// `write_frame` 的泛化版：`save` 是具体的写盘动作（如 `img.save(p)`），
+/// 被主动防御拦截时自动在降级目录重试一次，返回实际写入路径。
+pub(in crate::bridge) fn write_via<F>(path: &Path, save: F) -> std::io::Result<PathBuf>
+where
+    F: Fn(&Path) -> std::io::Result<()>,
+{
+    match save(path) {
+        Ok(()) => Ok(path.to_path_buf()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let fallback = fallback_dir().join(path.file_name().unwrap_or_default());
+            save(&fallback)?;
+            Ok(fallback)
+        }
+        Err(e) => Err(e),
+    }
+}
 
 /// 预览帧环形预算。
 const PREVIEW_BUDGET: u64 = 96 * 1024 * 1024;
@@ -29,7 +82,7 @@ impl TempFrameStore {
 
     /// 预览帧文件名：`imageedit-preview-{sid}-{seq}.bmp`。
     pub(in crate::bridge) fn preview_path(self, seq: u32) -> PathBuf {
-        std::env::temp_dir().join(format!("imageedit-preview-{}-{}.bmp", self.id, seq))
+        temp_dir().join(format!("imageedit-preview-{}-{}.bmp", self.id, seq))
     }
 
     /// 按单帧字节数算保留帧数：总占用压在预算内，3~32 帧。
@@ -54,13 +107,13 @@ impl TempFrameStore {
 
     /// GPU 三纹理文件名：`imageedit-gpu-{sid}-{slot}-{tag}.bmp`。
     pub(in crate::bridge) fn gpu_path(self, slot: char, tag: u32) -> PathBuf {
-        std::env::temp_dir().join(format!("imageedit-gpu-{}-{}-{}.bmp", self.id, slot, tag))
+        temp_dir().join(format!("imageedit-gpu-{}-{}-{}.bmp", self.id, slot, tag))
     }
 
     /// 删除本会话所有 GPU 临时帧，保留 `keep` 列出的当前批次。
     /// ★只删本 sid 前缀（多窗口隔离），且保留当前批次（新 URL 已发布）。
     pub(in crate::bridge) fn retire_gpu(self, keep: &[PathBuf]) {
-        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        let Ok(entries) = std::fs::read_dir(temp_dir()) else {
             return;
         };
         let prefix = format!("imageedit-gpu-{}-", self.id);
@@ -82,7 +135,7 @@ impl TempFrameStore {
 
     /// 会话启动时清掉上一次进程同 sid 的残留预览帧。
     pub(in crate::bridge) fn clear_stale_preview(self) {
-        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        let Ok(entries) = std::fs::read_dir(temp_dir()) else {
             return;
         };
         let prefix = format!("imageedit-preview-{}-", self.id);
