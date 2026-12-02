@@ -154,22 +154,30 @@ fn bake_layer(
     image
 }
 
-/// 整组烘焙：组内可见层按 z 序合成到透明底，裁到组 bbox（bbox 外透明）。
-/// 返回 (图像, 是否没有可见层)。
+/// 整组烘焙：组内成员按 z 序合成到透明底，裁到组 bbox（bbox 外透明）。
+///
+/// 可见性语义（用户定稿）：
+/// * **组自身的隐藏不参与烘焙** —— 否则 PSD 里临时收起的组会导出整张透明图，
+///   作为引擎素材直接失效；
+/// * **组内自身被隐藏的子节点仍然跳过**，不烘进这张组图。
+///
+/// `layer_display_visible` 正好区分这两种情况：它把「因祖先组隐藏而被折叠成
+/// false」的成员还原成各自的可见意愿，自己关掉眼睛的保持 false。合成时再
+/// `force_visible=true`，让被还原的成员真正画出来。
 fn bake_group(doc: &Document, node: &ExportNode) -> (RgbaImage, bool) {
-    let visible: Vec<usize> = node
+    let members: Vec<usize> = node
         .member_indices
         .iter()
         .copied()
-        .filter(|&i| doc.layers.get(i).map(|l| l.visible).unwrap_or(false))
+        .filter(|&i| doc.layers.get(i).is_some() && doc.layer_display_visible(i))
         .collect();
     let width = node.bbox.width;
     let height = node.bbox.height;
     let mut out = RgbaImage::new(width, height);
-    if visible.is_empty() || width == 0 || height == 0 {
-        return (out, visible.is_empty());
+    if members.is_empty() || width == 0 || height == 0 {
+        return (out, members.is_empty());
     }
-    let flat = doc.flatten_subset(&visible, node.group_id);
+    let flat = doc.flatten_subset(&members, node.group_id, true);
     let canvas_h = doc.canvas.height as i32;
     let left = node.bbox.x;
     let top = canvas_h - (node.bbox.y + height as i32);
@@ -177,17 +185,18 @@ fn bake_group(doc: &Document, node: &ExportNode) -> (RgbaImage, bool) {
     (out, false)
 }
 
-/// 把 `src` 的 `(left, top)` 处（画布左上原点）对齐到 `dst` 的 `(0,0)`，
-/// 只拷贝落在目标范围内的部分；目标外保持透明。
+/// 从 `src`（整张画布，左上原点）的 `(left, top)` 处裁出 `dst` 大小的一块，
+/// 对齐到 `dst` 的 `(0,0)`；`left/top` 可能为负（bbox 越过画布左上），
+/// 此时源起点钳到 0，目标起点相应顺延。范围外保持透明。
 fn copy_region(dst: &mut RgbaImage, src: &RgbaImage, left: i32, top: i32) {
     let dst_w = dst.width() as i32;
     let dst_h = dst.height() as i32;
     let src_w = src.width() as i32;
     let src_h = src.height() as i32;
-    let dst_x = left.max(0);
-    let dst_y = top.max(0);
-    let src_x = (-left).max(0);
-    let src_y = (-top).max(0);
+    let src_x = left.max(0);
+    let src_y = top.max(0);
+    let dst_x = (-left).max(0);
+    let dst_y = (-top).max(0);
     let w = (dst_w - dst_x).min(src_w - src_x).max(0);
     let h = (dst_h - dst_y).min(src_h - src_y).max(0);
     for y in 0..h {

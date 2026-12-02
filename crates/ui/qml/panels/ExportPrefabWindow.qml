@@ -40,6 +40,11 @@ Window {
             return Number(groupCounts.selected || 0)
         return Number(groupCounts.all || 0)
     }
+    readonly property string scopeLabel: {
+        if (scope === "visible") return "只导出可见图层"
+        if (scope === "selected") return "只导出选中图层 / 分组"
+        return "导出所有图层"
+    }
     readonly property bool replacementValid: {
         if (spaceReplacement.length > 3)
             return false
@@ -114,6 +119,28 @@ Window {
 
     function browseFolder() {
         folderDialog.open()
+    }
+
+    // 下拉面板与输入框同属 Window 的直接子项：必须在**打开瞬间**用
+    // mapToItem 取一次坐标。写成 x: box.mapToItem(...) 绑定不会随布局变化
+    // 重新求值（方法调用没有属性依赖），面板会永远停在窗口左上角。
+    function placeMenu(menu, box) {
+        const p = box.mapToItem(win.contentItem, 0, box.height + 2)
+        menu.x = Math.max(4, Math.min(p.x, win.contentItem.width - menu.width - 4))
+        menu.y = Math.max(4, Math.min(p.y, win.contentItem.height - menu.height - 4))
+    }
+
+    function showMenu(menu, box) {
+        if (win.running)
+            return
+        const opening = !menu.visible
+        engineMenu.visible = false
+        versionMenu.visible = false
+        scopeMenu.visible = false
+        if (opening) {
+            placeMenu(menu, box)
+            menu.visible = true
+        }
     }
 
     function localPath(url) {
@@ -238,7 +265,7 @@ Window {
                     anchors.fill: parent
                     enabled: !win.running
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: engineMenu.visible = !engineMenu.visible
+                    onClicked: win.showMenu(engineMenu, engineBox)
                 }
             }
         }
@@ -279,7 +306,7 @@ Window {
                     anchors.fill: parent
                     enabled: !win.running
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: versionMenu.visible = !versionMenu.visible
+                    onClicked: win.showMenu(versionMenu, versionBox)
                 }
             }
         }
@@ -290,29 +317,49 @@ Window {
             color: "#3c4043"
         }
 
-        // ---- 导出范围 ----
-        Text {
-            text: "导出范围"
-            color: "#b8bcc0"
-            font.pixelSize: 12
-        }
-        RadioRow {
-            label: "导出所有图层"
-            checked: win.scope === "all"
-            active: !win.running
-            onToggled: win.scope = "all"
-        }
-        RadioRow {
-            label: "只导出可见图层（隐藏图层不导出）"
-            checked: win.scope === "visible"
-            active: !win.running
-            onToggled: win.scope = "visible"
-        }
-        RadioRow {
-            label: "只导出当前选中的图层 / 分组"
-            checked: win.scope === "selected"
-            active: !win.running
-            onToggled: win.scope = "selected"
+        // ---- 导出范围（单选下拉） ----
+        Row {
+            spacing: 10
+            Text {
+                width: 72
+                anchors.verticalCenter: parent.verticalCenter
+                text: "导出范围"
+                color: "#b8bcc0"
+                font.pixelSize: 12
+            }
+            Rectangle {
+                id: scopeBox
+                width: 220
+                height: 28
+                radius: 4
+                color: "#2b2e33"
+                border.color: "#3c4043"
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.right: parent.right
+                    anchors.rightMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: win.scopeLabel
+                    color: "#e9eaec"
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "▼"
+                    color: "#8b9096"
+                    font.pixelSize: 9
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !win.running
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.showMenu(scopeMenu, scopeBox)
+                }
+            }
         }
         Text {
             x: 24
@@ -475,11 +522,34 @@ Window {
             width: parent.width
             spacing: 6
             visible: win.running || bridge.prefabExportMessage.length > 0
-            Text {
-                text: bridge.prefabExportMessage
-                color: win.doneDir.length > 0 ? "#8fd18f"
-                      : (!win.running && !win.blocked ? "#d08a8a" : "#b8bcc0")
-                font.pixelSize: 12
+            // 失败信息可能是整段 JSON（含路径与 os error），不限宽会直接
+            // 画出窗口。固定上限 + 内部滚动，保证任何长度都留在窗口里。
+            Rectangle {
+                width: parent.width
+                height: Math.min(72, msgText.implicitHeight + 10)
+                radius: 4
+                color: "#232528"
+                border.color: win.doneDir.length > 0 ? "#3c5f3c" : "#5a3a3a"
+                visible: bridge.prefabExportMessage.length > 0
+                clip: true
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 5
+                    contentWidth: width
+                    contentHeight: msgText.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    Text {
+                        id: msgText
+                        width: parent.width
+                        text: bridge.prefabExportMessage
+                        color: win.doneDir.length > 0 ? "#8fd18f"
+                              : (!win.running && !win.blocked ? "#d08a8a" : "#b8bcc0")
+                        font.pixelSize: 12
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
             }
             Rectangle {
                 visible: win.running
@@ -594,25 +664,35 @@ Window {
         }
     }
 
-    // ---- 引擎 / 版本下拉（当前各只有一项） ----
+    // ---- 下拉面板（坐标在打开瞬间由 placeMenu 计算，不能用绑定） ----
     MenuPanel {
         id: engineMenu
         visible: false
         z: 100
-        x: engineBox.mapToItem(null, 0, 0).x
-        y: engineBox.mapToItem(null, 0, engineBox.height + 2).y
         items: [ { l: "Cocos Creator", ok: true,
                    run: function () { win.engineId = "cocos-creator" } } ]
-        onActivated: engineMenu.visible = false
+        onActivated: (item) => { item.run(); engineMenu.visible = false }
     }
     MenuPanel {
         id: versionMenu
         visible: false
         z: 100
-        x: versionBox.mapToItem(null, 0, 0).x
-        y: versionBox.mapToItem(null, 0, versionBox.height + 2).y
         items: [ { l: "2.4.x", ok: true,
                    run: function () { win.engineVersion = "2.4.x" } } ]
-        onActivated: versionMenu.visible = false
+        onActivated: (item) => { item.run(); versionMenu.visible = false }
+    }
+    MenuPanel {
+        id: scopeMenu
+        visible: false
+        z: 100
+        items: [
+            { l: "导出所有图层", ok: true,
+              run: function () { win.scope = "all" } },
+            { l: "只导出可见图层（隐藏图层不导出）", ok: true,
+              run: function () { win.scope = "visible" } },
+            { l: "只导出当前选中的图层 / 分组", ok: true,
+              run: function () { win.scope = "selected" } }
+        ]
+        onActivated: (item) => { item.run(); scopeMenu.visible = false }
     }
 }

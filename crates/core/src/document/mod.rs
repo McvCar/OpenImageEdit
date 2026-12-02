@@ -1926,7 +1926,12 @@ impl Document {
     /// `group` 给出时把该组自身的不透明度应用到结果 alpha（PS 的组不透明度）。
     /// 组隔离 / 挖空 / 组混合模式不在这里展开：调用方按「组内可见层按 z 序
     /// 叠加」的口径使用，与 `bakeGroups` 的设计一致。
-    pub fn flatten_subset(&self, layer_indices: &[usize], group: Option<GroupId>) -> RgbaImage {
+    pub fn flatten_subset(
+        &self,
+        layer_indices: &[usize],
+        group: Option<GroupId>,
+        force_visible: bool,
+    ) -> RgbaImage {
         let w = self.canvas.width;
         let h = self.canvas.height;
         if w == 0 || h == 0 {
@@ -1945,6 +1950,12 @@ impl Document {
             .map(|&i| {
                 let mut layer = self.layers[i].clone();
                 layer.group = None;
+                // 烘焙导出：PS 里隐藏的组 / 图层也要出图，否则隐藏组的烘焙图
+                // 全透明，导出的引擎素材没法用。预览等其它场景传 false，
+                // 保持「隐藏就不画」的原语义。
+                if force_visible {
+                    layer.visible = true;
+                }
                 layer
             })
             .collect();

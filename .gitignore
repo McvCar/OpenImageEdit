@@ -2,6 +2,8 @@
 /.tools
 /tools
 /.workbuddy
+/run-dev-whitelisted.cmd
+/test/
 /build
 /.qt
 /dist
