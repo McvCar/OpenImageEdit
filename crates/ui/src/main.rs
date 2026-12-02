@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(feature = "console")), windows_subsystem = "windows")]
 
 pub mod bridge;
+pub mod cli;
 pub mod instance;
 
 use std::time::Duration;
@@ -50,13 +51,19 @@ fn force_per_monitor_v2() {
 fn force_per_monitor_v2() {}
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Headless CLI (`--export-prefab` / `--help`): run before DPI setup and Qt
+    // so external tools get a pure stdout JSON protocol and no window.
+    if let Some(code) = cli::run_if_requested(&args) {
+        std::process::exit(code);
+    }
+
     force_per_monitor_v2();
     bridge::mark_process_start();
     // 双击到窗口真正摆位之间有 ~1s，先钉住此刻的光标，免得用户挪了鼠标
     // 窗口就跟着跑到新位置（"没对准我双击的地方"）。
     bridge::remember_cursor_start();
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let selftest = args.iter().any(|a| a == "--selftest");
     println!(
         "{{\"phase\":\"ui\",\"event\":\"main-enter\",\"ms\":{}}}",

@@ -323,6 +323,33 @@ impl qobject::Bridge {
                         self.as_mut().save_as(&url);
                     }
                 }
+                // `prefab-export:<选项 JSON>` — 把同一份 JSON 交给窗口用的
+                // start_prefab_export，然后按 QML 的 50 ms 节奏轮询到结束。
+                // 导出线程本身与 UI 路径完全一致，探针只替换了「点按钮」这一下。
+                other if other.starts_with("prefab-export:") => {
+                    let raw = other.strip_prefix("prefab-export:").unwrap_or("").trim();
+                    if raw.is_empty() {
+                        println!("{{\"phase\":\"ui\",\"event\":\"script-unknown\",\"op\":\"{other}\"}}");
+                    } else {
+                        self.as_mut().start_prefab_export(&QString::from(raw));
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(120);
+                        while *self.prefab_export_running()
+                            && std::time::Instant::now() < deadline
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            self.as_mut().poll_prefab_export();
+                        }
+                        if *self.prefab_export_running() {
+                            println!("{{\"phase\":\"ui\",\"event\":\"prefab-export-timeout\"}}");
+                        } else {
+                            println!(
+                                "{{\"phase\":\"ui\",\"event\":\"prefab-export-report\",\"result\":{}}}",
+                                self.prefab_export_result().to_string()
+                            );
+                        }
+                    }
+                }
                 "reset-crop" => self.as_mut().reset_crop(),
                 "toggle-visible-selected" => self.as_mut().toggle_selected_visible(),
                 // `select-layer:0` — 选中某个图层（探针：验证"选中图层后翻转

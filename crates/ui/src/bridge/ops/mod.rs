@@ -23,3 +23,4 @@ pub(super) mod marks;
 pub(super) mod selection;
 pub(super) mod paint;
 pub(super) mod transform;
+pub(super) mod prefab;

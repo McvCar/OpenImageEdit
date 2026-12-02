@@ -1847,6 +1847,53 @@ impl Document {
         acc_to_image(&acc, w, h)
     }
 
+    /// 只读合成给定图层子集（透明底、画布尺寸），供导出「整组烘焙图」使用。
+    ///
+    /// `layer_indices` 为 `doc.layers` 下标（可乱序/重复，内部排序去重），
+    /// `group` 给出时把该组自身的不透明度应用到结果 alpha（PS 的组不透明度）。
+    /// 组隔离 / 挖空 / 组混合模式不在这里展开：调用方按「组内可见层按 z 序
+    /// 叠加」的口径使用，与 `bakeGroups` 的设计一致。
+    pub fn flatten_subset(&self, layer_indices: &[usize], group: Option<GroupId>) -> RgbaImage {
+        let w = self.canvas.width;
+        let h = self.canvas.height;
+        if w == 0 || h == 0 {
+            return RgbaImage::new(w, h);
+        }
+        let mut idx: Vec<usize> = layer_indices
+            .iter()
+            .copied()
+            .filter(|&i| i < self.layers.len())
+            .collect();
+        idx.sort_unstable();
+        idx.dedup();
+        // 清掉 group 标签：子集内部不再触发组的隔离/挖空分支，纯按 z 序叠加。
+        let picked: Vec<Layer> = idx
+            .iter()
+            .map(|&i| {
+                let mut layer = self.layers[i].clone();
+                layer.group = None;
+                layer
+            })
+            .collect();
+        let n = w as usize * h as usize;
+        let mut acc = vec![[0f32; 4]; n];
+        let mut clip = vec![0f32; n];
+        self.composite_range(&picked, &mut acc, &mut clip, w, h, None, None);
+        let mut out = acc_to_image(&acc, w, h);
+        if let Some(gid) = group {
+            if let Some(g) = self.groups.iter().find(|g| g.id == gid) {
+                let opacity = g.opacity.clamp(0.0, 1.0);
+                if opacity < 0.999 {
+                    for p in out.pixels_mut() {
+                        p.0[3] =
+                            (p.0[3] as f32 * opacity).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// 合成一段连续的图层：整份文档，或某个组的成员。
     ///
     /// PS 的组是「整组先合成一块，再按组自己的混合模式与不透明度盖到下层」，

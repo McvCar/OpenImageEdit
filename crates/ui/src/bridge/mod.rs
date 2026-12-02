@@ -24,6 +24,7 @@ mod config;
 mod paths;
 mod prewarm;
 mod session;
+pub(crate) mod prefab;
 mod meminfo;
 pub(in crate::bridge) use geom::*;
 pub(in crate::bridge) use config::*;
@@ -278,6 +279,11 @@ pub mod qobject {
         #[qproperty(QString, gpu_above_url, cxx_name = "gpuAboveUrl")]
         /// 活动层显示矩形 + 不透明度 JSON（每帧只改这几个数）。
         #[qproperty(QString, gpu_rect_json, cxx_name = "gpuRectJson")]
+        // ---- 导出游戏引擎 Prefab ----
+        #[qproperty(bool, prefab_export_running, cxx_name = "prefabExportRunning")]
+        #[qproperty(i32, prefab_export_progress, cxx_name = "prefabExportProgress")]
+        #[qproperty(QString, prefab_export_message, cxx_name = "prefabExportMessage")]
+        #[qproperty(QString, prefab_export_result, cxx_name = "prefabExportResult")]
         #[namespace = "imageedit"]
         type Bridge = super::BridgeRust;
 
@@ -405,6 +411,26 @@ pub mod qobject {
         /// position). Returns the written path for logging.
         #[qinvokable]
         fn export_layer_png(self: Pin<&mut Self>, index: i32);
+
+        /// 「导出游戏引擎 Prefab」窗口打开时取默认目录 / 范围计数 / 阻塞原因。
+        #[qinvokable]
+        fn prefab_export_info(self: Pin<&mut Self>) -> QString;
+
+        /// 开始导出（options_json 见设计方案 4.3），立即返回，后续靠轮询。
+        #[qinvokable]
+        fn start_prefab_export(self: Pin<&mut Self>, options_json: &QString);
+
+        /// 50ms 轮询：排空进度 / 完成 / 失败消息。
+        #[qinvokable]
+        fn poll_prefab_export(self: Pin<&mut Self>);
+
+        /// 在下一个图层边界停止导出。
+        #[qinvokable]
+        fn cancel_prefab_export(self: Pin<&mut Self>);
+
+        /// 在资源管理器里打开上一次的导出目录。
+        #[qinvokable]
+        fn reveal_prefab_export_dir(self: Pin<&mut Self>);
 
         #[qinvokable]
         fn set_viewport(self: Pin<&mut Self>, width: i32, height: i32);
@@ -1596,6 +1622,12 @@ pub struct BridgeRust {
     gpu_active_url: QString,
     gpu_above_url: QString,
     gpu_rect_json: QString,
+    // ---- 导出游戏引擎 Prefab ----
+    prefab_export_running: bool,
+    prefab_export_progress: i32,
+    prefab_export_message: QString,
+    prefab_export_result: QString,
+    prefab_job: RefCell<Option<ops::prefab::PrefabJob>>,
 }
 
 impl Default for BridgeRust {
@@ -1719,6 +1751,11 @@ impl Default for BridgeRust {
             gpu_active_url: QString::default(),
             gpu_above_url: QString::default(),
             gpu_rect_json: QString::from("{}"),
+            prefab_export_running: false,
+            prefab_export_progress: 0,
+            prefab_export_message: QString::default(),
+            prefab_export_result: QString::default(),
+            prefab_job: RefCell::new(None),
         }
     }
 }
