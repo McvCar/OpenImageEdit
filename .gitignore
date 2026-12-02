@@ -8,6 +8,7 @@
 /bench-data
 aqtinstall.log
 *.user
+*.log
 .qmlls.ini
 tmp/
 
@@ -43,6 +44,7 @@ probe_blend_modes.png
 probe_blend_modes.log
 test_workspace.log
 build_test.log
+/.trae/attachments
 
 # 根目录下的构建 / 探针临时产物（用例数据一律放 tmp/，已被上面忽略）
 /build_*.log

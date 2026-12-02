@@ -2964,6 +2964,15 @@ SettingsOverlay {
     bridge: bridge
 }
 
+ExportPrefabWindow {
+    id: prefabExportWindow
+    bridge: bridge
+}
+
+function openPrefabExport() {
+    prefabExportWindow.openDialog()
+}
+
 function afterFrame() {
     if (!firstFrameSeen) {
         firstFrameSeen = true;

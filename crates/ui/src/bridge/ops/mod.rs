@@ -27,4 +27,5 @@ pub(super) mod settle;
 pub(super) mod shell;
 pub(super) mod sysclip;
 pub(super) mod transform;
+pub(super) mod prefab;
 pub(super) mod view;

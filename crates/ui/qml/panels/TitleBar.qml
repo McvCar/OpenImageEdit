@@ -99,6 +99,9 @@ Rectangle {
                   run: function () { saveDialog.open() } },
                 { l: "另存为 PSD…（保留图层）", ok: bridge.image_width > 0 && !bridge.saving,
                   run: function () { host.openSaveAsPsd() } },
+                { l: "导出游戏引擎 Prefab…",
+                  ok: bridge.image_width > 0 && !bridge.editingLocked,
+                  run: function () { host.openPrefabExport() } },
                 { l: "", sep: true },
                 { l: "关闭窗口 (Ctrl+W)", ok: true,
                   run: function () { host.requestQuit() } }
