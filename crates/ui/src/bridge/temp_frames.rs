@@ -64,6 +64,28 @@ where
     }
 }
 
+/// `image` crate 写盘（`img.save`）的降级版本。
+///
+/// ★缩略图历史 bug：`thumb.save(p).map_err(std::io::Error::other)` 把
+/// `ImageError::IoError(io::Error)` 里的 `PermissionDenied` 吞成 `Other`，
+/// `write_via` 的降级分支永远进不去 —— 360 拦截系统 TEMP 时缩略图全部写失败，
+/// 图层面板每行缩略图空白。这里原样保留内层 io::Error（含 kind），让
+/// `write_via` 能识别 PermissionDenied 并降级到 exe 目录。
+pub(in crate::bridge) fn write_image_via<F>(
+    path: &Path,
+    save: F,
+) -> std::io::Result<PathBuf>
+where
+    F: Fn(&Path) -> Result<(), image::ImageError>,
+{
+    write_via(path, |p| {
+        save(p).map_err(|e| match e {
+            image::ImageError::IoError(io) => io,
+            other => std::io::Error::other(other),
+        })
+    })
+}
+
 /// 预览帧环形预算。
 const PREVIEW_BUDGET: u64 = 96 * 1024 * 1024;
 const PREVIEW_MIN_KEEP: u32 = 3;

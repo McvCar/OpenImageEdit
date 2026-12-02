@@ -85,14 +85,15 @@ pub(in crate::bridge) fn write_checker_tile_bmp(
         }
     }
     let dir = AppConfig::path()?.parent()?.to_path_buf();
-    std::fs::create_dir_all(&dir).ok()?;
+    let _ = std::fs::create_dir_all(&dir);
     let name = format!("checker-tile-{}.bmp", if slot == 0 { "a" } else { "b" });
-    std::fs::write(dir.join(&name), &buf).ok()?;
-    Some(format!(
-        "file:///{}/{}",
-        dir.to_string_lossy().replace('\\', "/"),
-        name
-    ))
+    // ★360 主动防御会拦「项目目录内未签名 exe 写 %APPDATA%」——旧版直接
+    // `std::fs::write(...).ok()?`，失败就返回 None → checkerTileUrl 为空 →
+    // QML 隐藏棋盘格，透明区显示纯黑。这里走 write_via 降级到 exe 同目录，
+    // 并用**实际写入路径**生成 URL（和预览帧 / 缩略图同一套机制）。
+    let path = super::temp_frames::write_via(&dir.join(&name), |p| std::fs::write(p, &buf))
+        .ok()?;
+    Some(file_url(&path))
 }
 
 /// `file:///…` URL for a local path, percent-encoded per RFC 3986.

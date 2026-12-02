@@ -673,9 +673,7 @@ impl qobject::Bridge {
         };
         let path = crate::bridge::temp_frames::temp_dir()
             .join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
-        let Ok(path) = crate::bridge::temp_frames::write_via(&path, |p| {
-            thumb.save(p).map_err(std::io::Error::other)
-        }) else {
+        let Ok(path) = crate::bridge::temp_frames::write_image_via(&path, |p| thumb.save(p)) else {
             return QString::default();
         };
         let url = file_url(&path);

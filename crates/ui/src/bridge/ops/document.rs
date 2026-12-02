@@ -510,9 +510,9 @@ impl qobject::Bridge {
             for (sid, lid, epoch, img) in batch {
                 let path = crate::bridge::temp_frames::temp_dir()
                     .join(format!("imageedit-thumb-{sid}-{lid}-{epoch}.png"));
-                let Ok(path) = crate::bridge::temp_frames::write_via(&path, |p| {
-                    img.save(p).map_err(std::io::Error::other)
-                }) else {
+                let Ok(path) =
+                    crate::bridge::temp_frames::write_image_via(&path, |p| img.save(p))
+                else {
                     continue;
                 };
                 let key = (sid, lid);
