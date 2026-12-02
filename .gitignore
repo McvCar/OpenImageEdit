@@ -8,6 +8,7 @@
 /bench-data
 aqtinstall.log
 *.user
+*.log
 .qmlls.ini
 tmp/
 
@@ -43,3 +44,4 @@ probe_blend_modes.png
 probe_blend_modes.log
 test_workspace.log
 build_test.log
+/.trae/attachments
