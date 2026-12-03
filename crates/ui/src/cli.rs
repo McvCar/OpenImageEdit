@@ -278,14 +278,14 @@ fn validate_replacement(value: &str) -> Result<(), String> {
 fn export(options: &Options) -> Result<String, String> {
     let doc = load_document(&options.input)?;
     let selected_indices = resolve_layers(&doc, &options.select_ids)?;
-    let selected_group = match options.select_group {
+    let selected_groups: Vec<editcore::GroupId> = match options.select_group {
         Some(id) => {
             if !doc.groups.iter().any(|group| group.id == id) {
                 return Err(format!("找不到分组 id {id}"));
             }
-            Some(id)
+            vec![id]
         }
-        None => None,
+        None => Vec::new(),
     };
 
     let request = ExportRequest {
@@ -305,7 +305,7 @@ fn export(options: &Options) -> Result<String, String> {
             json_only: options.json_only,
         },
         selected_indices,
-        selected_group,
+        selected_groups,
         quality: options.quality,
     };
 

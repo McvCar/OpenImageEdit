@@ -2,6 +2,15 @@
 // 多选与批量属性。几何与撤销都在 core（`Document::*`），这里只负责
 // 「拿当前多选 → 调 core → 刷新面板与预览」。
 use super::super::*;
+use std::collections::{HashMap, HashSet};
+
+/// 选择集的「面板视图」：整组选中的组、主组、需要单独高亮的图层行
+/// （算法与语义见 `Bridge::selection_view`）。
+struct SelectionView {
+    groups: Vec<u32>,
+    primary_group: i32,
+    panel_layers: Vec<u32>,
+}
 
 /// 面板多选的模式（QML 传进来）：0 = 单选替换（默认分支），1 = Ctrl
 /// 切换，2 = Shift 连选。
@@ -57,90 +66,200 @@ impl qobject::Bridge {
         self.as_mut().publish_layer_selection(&ids);
     }
 
-    /// 发布多选属性（`layerSelectionIds` / `selectedLayerCount`）。
+    /// 发布多选属性（`layerSelectionIds` / `selectedLayerCount` /
+    /// `selectedGroupIds` / `panelSelectionIds`）。
     pub(in crate::bridge) fn publish_layer_selection(mut self: Pin<&mut Self>, ids: &[u32]) {
-        let json = ids
-            .iter()
-            .map(|id| id.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
+        fn json_of(values: &[u32]) -> QString {
+            let body = values
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            QString::from(format!("[{body}]").as_str())
+        }
+        let view = self.selection_view(ids);
+        // 画布 / 批量命令读完整成员集合；面板高亮读 `panel_layers` + `groups`。
         self.as_mut()
-            .set_layer_selection_ids(QString::from(format!("[{json}]").as_str()));
+            .set_layer_selection_ids(json_of(ids));
         self.as_mut().set_selected_layer_count(ids.len() as i32);
-        let gid = self.as_mut().derive_selected_group(ids);
-        if *self.selected_group_id() != gid {
-            self.as_mut().set_selected_group_id(gid);
+        self.as_mut()
+            .set_selected_group_ids(json_of(&view.groups));
+        self.as_mut()
+            .set_panel_selection_ids(json_of(&view.panel_layers));
+        self.as_mut().set_selected_group_id(view.primary_group);
+        if !view.groups.is_empty() {
             println!(
-                "{{\"phase\":\"ui\",\"event\":\"group-focus\",\"id\":{gid},\"count\":{}}}",
+                "{{\"phase\":\"ui\",\"event\":\"group-focus\",\"id\":{},\"ids\":{},\"count\":{}}}",
+                view.primary_group,
+                json_of(&view.groups).to_string(),
                 ids.len()
             );
         }
     }
 
-    /// 由「多选集合 + 显式组焦点」算出 `selected_group_id`（组行高亮的唯一真值）。
+    /// 当前整组选中的分组 id（`selected_group_ids` 的来源）。内部命令（导出、
+    /// 复制、落点）用它，不再各自去解析 QML 属性。
+    pub(in crate::bridge) fn selected_group_list(&self) -> Vec<u32> {
+        self.selection_view(&self.selection_ids.borrow()).groups
+    }
+
+    /// 祖先链保护上限（防坏数据成环）。
+    const GROUP_HOP_LIMIT: usize = 64;
+
+    /// 把一个图层的全部祖先组收进 `out`（不含它自己所在的组之外的旁支）。
+    fn ancestor_groups(
+        doc: &editcore::Document,
+        start: Option<editcore::GroupId>,
+    ) -> Vec<editcore::GroupId> {
+        let mut out = Vec::new();
+        let mut cur = start;
+        let mut hops = 0;
+        while let Some(gid) = cur {
+            out.push(gid);
+            match doc.find_group(gid).and_then(|g| g.parent) {
+                Some(parent) if hops < Self::GROUP_HOP_LIMIT => {
+                    cur = Some(parent);
+                    hops += 1;
+                }
+                _ => break,
+            }
+        }
+        out
+    }
+
+    /// 显式组焦点里剔除「包含第 `index` 层」的组（Ctrl 摘掉某一层时调用）。
+    fn focus_drop_containing(&self, index: usize) {
+        let chain = {
+            let guard = self.session.borrow();
+            let Some(doc) = guard.as_ref().map(|s| &s.doc) else {
+                return;
+            };
+            match doc.layers.get(index) {
+                Some(layer) => Self::ancestor_groups(doc, layer.group),
+                None => return,
+            }
+        };
+        self.group_focus
+            .borrow_mut()
+            .retain(|gid| !chain.contains(gid));
+    }
+
+    /// 选择集的「面板视图」：哪些组算整组选中、哪些图层行要单独高亮。
     ///
-    /// 两条来源：
-    /// 1. `group_focus`（点了组标题行）且它的成员**仍在**集合里 —— 用户显式
-    ///    选的组优先，单成员组也能点亮组行；
-    /// 2. 派生：某个 ≥2 成员组（非影子层）的全部成员都在集合里、且包含主选中
-    ///    层 → 取**最深**的那个。这样「Ctrl 逐个点完一组」和「点组行」看
-    ///    起来完全一致，不会出现「成员行全亮、组行不亮」。
+    /// 文件夹语义（用户定稿）：组选中 = 成员全部进 `selection_ids`（画布并集
+    /// 框、批量变换、删除都吃整组），但面板**只亮组标题行**，成员行不跟着亮。
     ///
-    /// 不含主选中层的组不算（否则选中 A 组的同时 B 组成员恰好也在集合里时，
-    /// 组属性编辑会打到看不见的那个组上）。
-    fn derive_selected_group(&self, ids: &[u32]) -> i32 {
+    /// * 组「整组选中」的判据：全部非影子成员都在选择集里。≥2 成员的组直接
+    ///   派生（Ctrl 逐个点满与点组行一致）；单成员组只有被显式点过（在
+    ///   `group_focus` 里）才算，否则点一下它唯一的图层也会把组行点亮。
+    /// * 只保留**最外层**：父组与子组同时满足时只算父组（选中文件夹不等于
+    ///   再单独选中里面的子文件夹）。
+    /// * `panel_layers` = 选择集里**不在任何选中组之内**的图层。
+    ///
+    /// 整份视图在选择变化时算一次（一趟图层遍历），面板每行只做哈希查表 ——
+    /// 以前每行绑定里各自遍历祖先链、再在 QML 里另算一份「整组选中」集合，
+    /// 大 PSD 上是几百行 × 每次点击的重复计算，而且两份真值会不同步。
+    fn selection_view(&self, ids: &[u32]) -> SelectionView {
+        let mut view = SelectionView {
+            groups: Vec::new(),
+            primary_group: -1,
+            panel_layers: ids.to_vec(),
+        };
         let guard = self.session.borrow();
         let Some(session) = guard.as_ref() else {
-            return -1;
+            return view;
         };
         let doc = &session.doc;
-        let member_ids = |gid: u32| -> Vec<u32> {
-            doc.group_subtree_layers(gid)
-                .into_iter()
-                .filter(|&i| doc.is_user_layer(i))
-                .map(|i| doc.layers[i].id)
-                .collect()
-        };
-        // 1) 显式组焦点
-        let focus = self.group_focus.get();
-        if focus > 0 && doc.find_group(focus as u32).is_some() {
-            let members = member_ids(focus as u32);
-            if !members.is_empty() && members.iter().all(|m| ids.contains(m)) {
-                return focus;
-            }
-            self.group_focus.set(0);
+        if doc.groups.is_empty() {
+            return view;
         }
-        // 2) 派生：整组全选
-        let primary_id = if *self.selected_layer() >= 0 {
-            doc.layers
-                .get(*self.selected_layer() as usize)
-                .map(|l| l.id)
-        } else {
-            None
-        };
-        let Some(primary_id) = primary_id else {
-            return -1;
-        };
-        if ids.len() < 2 {
-            return -1;
-        }
-        let mut best = -1;
-        let mut depth = -1;
-        for g in &doc.groups {
-            let members = member_ids(g.id);
-            if members.len() < 2 || !members.contains(&primary_id) {
+        let picked: HashSet<u32> = ids.iter().copied().collect();
+
+        // 每组：(非影子成员总数, 已进选择集的成员数)。一趟图层遍历沿祖先链累加。
+        let mut counts: HashMap<u32, (usize, usize)> = HashMap::new();
+        for layer in doc.layers.iter() {
+            if layer.synthetic {
                 continue;
             }
-            if !members.iter().all(|m| ids.contains(m)) {
+            let Some(start) = layer.group else {
                 continue;
-            }
-            let d = doc.group_depth(g.id);
-            if d as i32 > depth {
-                depth = d as i32;
-                best = g.id as i32;
+            };
+            let hit = picked.contains(&layer.id);
+            for gid in Self::ancestor_groups(doc, Some(start)) {
+                let entry = counts.entry(gid).or_insert((0, 0));
+                entry.0 += 1;
+                if hit {
+                    entry.1 += 1;
+                }
             }
         }
-        best
+        let is_full = |gid: u32| counts.get(&gid).is_some_and(|&(total, hit)| total > 0 && total == hit);
+
+        // 显式点过的组按点击顺序排在前面；失效的（已删除 / 成员没全选）顺手剔除。
+        let mut focus = self.group_focus.borrow().clone();
+        focus.retain(|&gid| doc.find_group(gid).is_some() && is_full(gid));
+        *self.group_focus.borrow_mut() = focus.clone();
+
+        let mut groups: Vec<u32> = Vec::new();
+        for &gid in &focus {
+            if !groups.contains(&gid) {
+                groups.push(gid);
+            }
+        }
+        for group in &doc.groups {
+            let derived = counts
+                .get(&group.id)
+                .is_some_and(|&(total, hit)| total >= 2 && total == hit);
+            if derived && !groups.contains(&group.id) {
+                groups.push(group.id);
+            }
+        }
+        // 只留最外层：祖先也在列表里的组不再单独算。
+        let all: HashSet<u32> = groups.iter().copied().collect();
+        groups.retain(|&gid| {
+            !Self::ancestor_groups(doc, doc.find_group(gid).and_then(|g| g.parent))
+                .iter()
+                .any(|a| all.contains(a))
+        });
+
+        if groups.is_empty() {
+            return view;
+        }
+        // 主组：包含主选中层的最浅选中组（多组同时选中时「新建 / 复制 / 粘贴
+        // 的落点」跟着它走）；主选中层不在任何选中组里时取第一个。
+        let primary_id = doc
+            .layers
+            .get((*self.selected_layer()).max(0) as usize)
+            .map(|l| l.id);
+        let mut primary = None;
+        if let Some(layer) = primary_id.and_then(|id| doc.layers.iter().find(|l| l.id == id)) {
+            for gid in Self::ancestor_groups(doc, layer.group) {
+                if groups.contains(&gid) {
+                    primary = Some(gid);
+                    break;
+                }
+            }
+        }
+        view.primary_group = primary
+            .or_else(|| groups.first().copied())
+            .map_or(-1, |gid| gid as i32);
+
+        // 面板单独高亮的图层 = 选择集里不在任何选中组之内的那些。
+        let selected: HashSet<u32> = groups.iter().copied().collect();
+        view.panel_layers.clear();
+        for &id in ids {
+            let under_selected_group = doc
+                .layers
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| Self::ancestor_groups(doc, l.group).iter().any(|g| selected.contains(g)))
+                .unwrap_or(false);
+            if !under_selected_group {
+                view.panel_layers.push(id);
+            }
+        }
+        view.groups = groups;
+        view
     }
 
     /// 图层增删 / 重排之后重新校准多选（同 id 的层可能已经消失）。
@@ -185,9 +304,12 @@ impl qobject::Bridge {
 
     /// 单选 / Ctrl 切换 / Shift 连选。`index < 0` = 清空选中。
     pub fn select_layer_ex(mut self: Pin<&mut Self>, index: i32, mode: i32) {
-        // 点图层行 = 用户的心智已经离开「组」这个整体，显式组焦点作废
-        // （派生来源仍然有效：逐个 Ctrl 点满一组照样点亮组行）。
-        self.group_focus.set(0);
+        // 单选 = 用户的心智已经离开「组」这个整体，显式组焦点作废（派生来源
+        // 仍然有效：逐个 Ctrl 点满一组照样点亮组行）。Ctrl / Shift 是在现有
+        // 选择上做增减，焦点保留。
+        if index < 0 || mode == 0 {
+            self.group_focus.borrow_mut().clear();
+        }
         if index < 0 {
             *self.selection_ids.borrow_mut() = Vec::new();
             self.as_mut().set_selected_layer(-1);
@@ -209,6 +331,8 @@ impl qobject::Bridge {
                     current = vec![ix];
                 } else if let Some(pos) = current.iter().position(|&i| i == ix) {
                     current.remove(pos);
+                    // 摘掉的是某个被点过的组的成员 → 那个组不再整组选中。
+                    self.focus_drop_containing(ix);
                 } else {
                     current.push(ix);
                 }
@@ -233,12 +357,17 @@ impl qobject::Bridge {
                 self.as_mut().set_selection_indices(&current);
             }
             SEL_RANGE if prev >= 0 => {
-                // Shift 连选按**面板顺序**（自顶向下）取连续区间。
+                // Shift 连选：把「上次主选中 → 当前」的区间**并进**现有选择，
+                // 而不是替换。用户连续 Shift 点 A→B→C 期望越点越多；替换会
+                // 把上一轮锚点之前的 A 丢掉（用户报的「A 被重置成 B」）。
                 let (a, b) = (prev as usize, ix);
                 let (lo, hi) = (a.min(b), a.max(b));
-                let range: Vec<usize> = (lo..=hi.min(len.saturating_sub(1))).collect();
+                let mut current: Vec<usize> = self.as_mut().selection_indices();
+                current.extend(lo..=hi.min(len.saturating_sub(1)));
+                current.sort_unstable();
+                current.dedup();
                 self.as_mut().set_selected_layer(index);
-                self.as_mut().set_selection_indices(&range);
+                self.as_mut().set_selection_indices(&current);
             }
             _ => {
                 self.as_mut().set_selected_layer(index);
@@ -495,7 +624,7 @@ impl qobject::Bridge {
                 // 组已删除：清掉显式焦点，避免下一帧 derive_selected_group
                 // 拿旧 gid 去派生（虽会自愈，但显式清更稳）。
                 if merge_group {
-                    self.group_focus.set(0);
+                    self.group_focus.borrow_mut().clear();
                 }
                 {
                     let mut guard = self.session.borrow_mut();

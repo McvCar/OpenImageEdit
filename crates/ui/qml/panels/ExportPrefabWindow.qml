@@ -19,6 +19,7 @@ Window {
     property string spaceReplacement: "-"
     property bool bakeGroups: false
     property string outputDir: ""
+    property bool placedOnce: false
 
     property var info: ({})
     property string blockedCode: ""
@@ -82,6 +83,13 @@ Window {
 
     function openDialog() {
         refresh()
+        if (!placedOnce) {
+            // 独立 Window 不设 x/y 时位置由系统决定，常常不居中。首次打开
+            // 居中到当前屏幕；之后保留用户拖到的位置。
+            x = Math.round((Screen.width - width) / 2)
+            y = Math.round((Screen.height - height) / 2)
+            placedOnce = true
+        }
         visible = true
         pollTimer.running = true
         requestActivate()

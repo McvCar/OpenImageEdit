@@ -146,9 +146,9 @@ pub fn summarize(
     doc: &Document,
     scope: ExportScope,
     selected: &[usize],
-    selected_group: Option<GroupId>,
+    selected_groups: &[GroupId],
 ) -> ScopeSummary {
-    let (layers, groups) = included_sets(doc, scope, selected, selected_group);
+    let (layers, groups) = included_sets(doc, scope, selected, selected_groups);
     ScopeSummary {
         layers: layers.len(),
         groups: groups.len(),
@@ -159,9 +159,9 @@ pub fn collect(
     doc: &Document,
     options: &ExportOptions,
     selected: &[usize],
-    selected_group: Option<GroupId>,
+    selected_groups: &[GroupId],
 ) -> ExportModel {
-    let (included, group_ids) = included_sets(doc, options.scope, selected, selected_group);
+    let (included, group_ids) = included_sets(doc, options.scope, selected, selected_groups);
     let included_set: HashSet<usize> = included.iter().copied().collect();
     let canvas_h = doc.canvas.height as i32;
     let mut warnings = Vec::new();
@@ -276,12 +276,15 @@ fn included_sets(
     doc: &Document,
     scope: ExportScope,
     selected: &[usize],
-    selected_group: Option<GroupId>,
+    selected_groups: &[GroupId],
 ) -> (Vec<usize>, HashSet<GroupId>) {
     let selected_set: HashSet<usize> = selected.iter().copied().collect();
-    let subtree: HashSet<usize> = selected_group
-        .map(|gid| doc.group_subtree_layers(gid).into_iter().collect())
-        .unwrap_or_default();
+    // 多组同时选中：每个选中组的整棵子树都并入（`selected` 里只有非影子
+    // 成员，组样式的处理仍需要子树里的影子层）。
+    let mut subtree: HashSet<usize> = HashSet::new();
+    for &gid in selected_groups {
+        subtree.extend(doc.group_subtree_layers(gid));
+    }
 
     let mut layers = Vec::new();
     for (index, layer) in doc.layers.iter().enumerate() {

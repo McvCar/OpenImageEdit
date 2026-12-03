@@ -18,9 +18,26 @@ Item {
         height: host.confirmMode === "psd-lossy" ? 244 : 190
         x: 0
         y: 0
-        Component.onCompleted: {
+        // 用户拖过就保留位置；每次重新显示时回到居中。
+        property bool userDragged: false
+        function centerInParent() {
+            if (!parent || parent.width <= 0 || parent.height <= 0)
+                return
             x = Math.max(0, (parent.width - width) / 2)
             y = Math.max(0, (parent.height - height) / 2)
+        }
+        // Component.onCompleted 时父项常常还是 0×0（布局还没跑），一次性算
+        // 出来会把弹窗丢到左上角且永不纠正 —— 用户报的「启动时有时没居中」。
+        // 显示时用 callLater 等布局完成后再居中。
+        Component.onCompleted: Qt.callLater(centerInParent)
+        Connections {
+            target: confirmOverlay
+            function onVisibleChanged() {
+                if (!confirmOverlay.visible)
+                    return
+                confirmCard.userDragged = false
+                Qt.callLater(confirmCard.centerInParent)
+            }
         }
         radius: 8
         color: "#25272b"
@@ -35,14 +52,28 @@ Item {
             anchors.right: confirmTitle.right
             anchors.rightMargin: 44
             z: 1
-            property real dragX: 0
-            property real dragY: 0
-            onPressed: { dragX = mouse.x; dragY = mouse.y }
-            onPositionChanged: {
+            property real pressWinX: 0
+            property real pressWinY: 0
+            property real fromX: 0
+            property real fromY: 0
+            onPressed: (mouse) => {
+                // ★用窗口绝对坐标：MouseArea 随卡片移动，如果用相对 mouse.x
+                // 增量会自反馈，快速拖动时跑偏 / 贴左上角。
+                const p = mapToItem(null, mouse.x, mouse.y)
+                pressWinX = p.x
+                pressWinY = p.y
+                fromX = confirmCard.x
+                fromY = confirmCard.y
+            }
+            onPositionChanged: (mouse) => {
+                if (!pressed)
+                    return
+                const p = mapToItem(null, mouse.x, mouse.y)
+                confirmCard.userDragged = true
                 confirmCard.x = Math.max(0, Math.min(parent.width - confirmCard.width,
-                                                     confirmCard.x + mouse.x - dragX))
+                                                     fromX + (p.x - pressWinX)))
                 confirmCard.y = Math.max(0, Math.min(parent.height - confirmCard.height,
-                                                     confirmCard.y + mouse.y - dragY))
+                                                     fromY + (p.y - pressWinY)))
             }
         }
 

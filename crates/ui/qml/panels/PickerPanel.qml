@@ -28,7 +28,11 @@ Item {
 
     function moveTo(nx, ny) {
         userMoved = true
-        x = Math.max(4, Math.min(Math.max(4, host.width - width - 4), nx))
+        // NaN / 未布局保护（同 AdjustPanel）：否则会掉到左上角。
+        if (!isFinite(nx)) nx = x
+        if (!isFinite(ny)) ny = y
+        const maxX = Math.max(4, host.width - width - 4)
+        x = Math.max(4, Math.min(maxX, nx))
         const minY = toolbar.height + 2
         const maxY = Math.max(minY, host.height - height - 8)
         y = Math.max(minY, Math.min(maxY, ny))
@@ -79,7 +83,14 @@ Item {
                         pressY = p.y
                         fromX = pickerPanel.x
                         fromY = pickerPanel.y
+                        // ★拖标题期间禁掉 Flickable，否则可滚面板会抢走
+                        // 拖拽手势（「标题拖不动」）。
+                        pickerFlick.interactive = false
                     }
+                    onReleased: pickerFlick.interactive =
+                                pickerFlick.contentHeight > pickerFlick.height
+                    onCanceled: pickerFlick.interactive =
+                                pickerFlick.contentHeight > pickerFlick.height
                     onPositionChanged: (mouse) => {
                         if (!pressed)
                             return

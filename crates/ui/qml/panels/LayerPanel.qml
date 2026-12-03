@@ -155,43 +155,158 @@ Item {
     // 点组标题行 = 选中整组（「组 = 一个整体」的手势入口）：
     //   * 成员写进 bridge 多选集合 → 画布出**并集包围盒**，拖动 / 缩放 /
     //     旋转都作用于整组（批量路径）；
-    //   * 面板只高亮组标题行，成员行不跟着亮（用户报的「组和图层同时被
-    //     选中」）；这个 id 同时供组属性编辑（混合模式 / 不透明度）读取。
+    //   * 面板只高亮组标题行，成员行不跟着亮 —— 文件夹语义（用户定稿）：
+    //     选中资源管理器里的文件夹，不会把里面的文件逐个高亮。
     //
-    // ★真值只有一份，在 Rust（`bridge.selectedGroupId`）：它由「多选集合 +
-    //   显式组焦点」算出来。面板不再自己记一份、也不按「成员恰好全选」另算
-    //   一份 —— 两份真值不同步就会出现用户报的那幕：Ctrl 点满一个组的两层，
-    //   两行都亮着、组行却不亮。
-    readonly property int selectedGroupId: bridge.selectedGroupId
-    readonly property var activeGroup: {
-        if (selectedGroupId <= 0)
-            return null
-        // ★`host.groupList` 来自 bridge.groups_json，字段是 `id`（不是显示行
-        //   的 `gid`）—— 写成 r.gid 会恒为 undefined，于是组行亮了、成员行
-        //   也照样亮（用户报的「组和图层同时高亮」又回来了）。
-        const list = host.groupList
-        for (var i = 0; i < list.length; i++) {
-            const g = list[i]
-            if (g && g.id === selectedGroupId)
-                return g
+    // ★真值只有一份，在 Rust：`bridge.selectedGroupIds`（整组选中的组，支持
+    //   多个）与 `bridge.panelSelectionIds`（需要单独高亮的图层行 = 选择集
+    //   去掉「已在选中组之内」的成员）。面板每一行只做一次哈希查表，不再
+    //   自己按「成员恰好全选」另算一份 —— 两份真值不同步时就会出现用户报的
+    //   「单选分组，子图层全部高亮 / 组和图层同时亮」。
+    readonly property var selectedGroupIds: {
+        try {
+            return JSON.parse(bridge.selectedGroupIds)
+        } catch (e) {
+            return []
         }
-        return null
     }
-    readonly property bool hasBlendTarget: layerPanel.activeGroup !== null
+    // 整组选中的分组对象（按 host.groupList 取，带 b / o / pt 属性）。
+    readonly property var selectedGroups: {
+        const wanted = layerPanel.selectedGroupIds
+        const list = host.groupList || []
+        const out = []
+        for (let w = 0; w < wanted.length; ++w) {
+            for (let i = 0; i < list.length; ++i) {
+                const g = list[i]
+                if (g && g.id === wanted[w]) {
+                    out.push(g)
+                    break
+                }
+            }
+        }
+        return out
+    }
+    // 组行高亮查表：{ "g<id>": true }。
+    readonly property var selGroupSet: {
+        const ids = layerPanel.selectedGroupIds
+        const out = {}
+        for (let i = 0; i < ids.length; ++i)
+            out["g" + ids[i]] = true
+        return out
+    }
+    // 多组同时选中时，控件只在各组的值一致时显示具体值，否则显示「—」
+    // （改一次 = 写到全部选中的组）。
+    readonly property bool groupsBlendSame: {
+        const groups = layerPanel.selectedGroups
+        if (groups.length < 2)
+            return true
+        const first = groups[0].b || 0
+        for (let i = 1; i < groups.length; ++i) {
+            if ((groups[i].b || 0) !== first)
+                return false
+        }
+        return true
+    }
+    readonly property bool groupsPassAll: {
+        const groups = layerPanel.selectedGroups
+        if (groups.length === 0)
+            return false
+        for (let i = 0; i < groups.length; ++i) {
+            if (groups[i].pt === false)
+                return false
+        }
+        return true
+    }
+    // 图层行高亮查表：{ "<layerId>": true }。已整组选中的成员不在其中。
+    // 图层行高亮查表：{ "<layerId>": true }。已整组选中的成员不在其中。
+    readonly property var panelSelIds: {
+        try {
+            return JSON.parse(bridge.panelSelectionIds)
+        } catch (e) {
+            return []
+        }
+    }
+    readonly property var panelSelSet: {
+        const ids = layerPanel.panelSelIds
+        const out = {}
+        for (let i = 0; i < ids.length; ++i)
+            out[ids[i]] = true
+        return out
+    }
+    // 「组属性」控件的编辑目标：只选了整组（可以多个）→ 组；什么组都没选
+    // → 主选中图层；组与散层混选 → 不明确，控件禁用并说明原因（背景层
+    // 不算散层，它可以和整组并存）。
+    readonly property bool groupMode: layerPanel.selectedGroups.length > 0
+                                      && !layerPanel.mixedSelection
+    readonly property bool mixedSelection: {
+        if (layerPanel.selectedGroups.length === 0)
+            return false
+        let baseId = null
+        const list = host.layerList || []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].base === true) {
+                baseId = list[i].id
+                break
+            }
+        }
+        const ids = layerPanel.panelSelIds
+        for (let k = 0; k < ids.length; k++) {
+            if (ids[k] !== baseId)
+                return true
+        }
+        return false
+    }
+    readonly property bool hasBlendTarget: layerPanel.selectedGroups.length > 0
                                            || host.selLayer !== null
     readonly property int currentBlend: {
-        if (layerPanel.activeGroup)
-            return layerPanel.activeGroup.b || 0
+        if (layerPanel.selectedGroups.length > 0) {
+            const g = layerPanel.selectedGroups[0]
+            return g && g.b !== undefined ? g.b : 0
+        }
         const l = host.selLayer
         return l && l.b !== undefined ? l.b : 0
+    }
+    // 图层 id 是否是背景层（背景可以和整组并存，不算「散层」）。
+    function isBaseId(id) {
+        const list = host.layerList || []
+        for (let i = 0; i < list.length; i++) {
+            const l = list[i]
+            if (l && String(l.id) === String(id))
+                return l.base === true
+        }
+        return false
     }
     function currentBlendName() {
         const c = layerPanel.blendChoices[layerPanel.currentBlend]
         return c ? c.n : "正常"
     }
     function closeBlendList() { layerPanel.blendListOpen = false }
+    // 某个图层 id 是否在多选集合里（完整成员集合，含已整组选中的成员）。
+    function inSelection(id) {
+        try {
+            return JSON.parse(bridge.layerSelectionIds).indexOf(id) >= 0
+        } catch (e) {
+            return false
+        }
+    }
+    // 组属性批量写回：只有一个组走原有的单组接口，多个组走批量接口
+    // （一条历史）。kind：0 不透明度 / 1 混合模式 / 2 穿透。
+    function applyGroupProperty(kind, value) {
+        const ids = layerPanel.selectedGroupIds
+        if (ids.length === 1) {
+            const gid = ids[0]
+            if (kind === 0)
+                bridge.set_group_opacity(gid, value)
+            else if (kind === 1)
+                bridge.set_group_blend_mode(gid, value)
+            else
+                bridge.set_group_pass_through(gid, value !== 0)
+            return
+        }
+        bridge.set_groups_property(JSON.stringify(ids), kind, value)
+    }
     // 画布上点选图层 → 列表自动滚到那一行。组焦点的作废由 Rust 负责
-    //（`select_layer_ex` 清掉显式组焦点），面板不再自己写一份状态。
+    //（`select_layer_ex` 单选时清掉显式组焦点），面板不再自己写一份状态。
     Connections {
         target: bridge
         // ★qproperty `selected_layer` 生成的信号是 `selected_layerChanged`
@@ -236,6 +351,11 @@ Item {
     // 等快照刷新后定位，绝不再展开 —— 否则用户刚收起的分组会被上一次
     // 选中触发的延迟定位当场又展开。
     function revealLayerRow(index, allowExpand) {
+        // 面板内部点选不需要 reveal：行本来就在眼前。否则 `select_group`
+        // 选中组的 primary 成员会触发 selected_layerChanged → reveal →
+        // 展开该组（用户报的「点组行就展开」）。画布点选不受影响。
+        if (layerPanel._suppressReveal)
+            return
         if (allowExpand === undefined)
             allowExpand = true
         const list = host.layerPanelList
@@ -269,6 +389,8 @@ Item {
     }
     property int _revealPending: -1
     property var _revealTries: ({})
+    // 面板行点击期间为 true：抑制 selected_layerChanged → reveal 的展开。
+    property bool _suppressReveal: false
     // 真正计算并应用滚动位置。行数据已刷新到这里才调用。
     function applyRevealRow(index, row, list) {
         const pitch = layerPanel.rowHeight + layerPanel.rowSpacing
@@ -336,41 +458,6 @@ Item {
         bridge.dump_panel_rows(JSON.stringify(
             { d: "drop-log", channel: "ok",
               rows: host.layerPanelList.length }))
-    }
-    // 选中的 id 集合：面板高亮用它，而不是下标（重排后下标会变）。
-    readonly property var selIds: {
-        try {
-            return JSON.parse(bridge.layerSelectionIds)
-        } catch (e) {
-            return []
-        }
-    }
-    // 组选中 = 整组成员进了多选集合（画布出并集框、批量变换吃整组），但面板
-    // **只高亮组标题行**：成员行跟着一起亮就是用户报的「组和图层同时被选中」。
-    // 判据只有 `bridge.selectedGroupId` 一个（派生规则见 Rust 的
-    // `derive_selected_group`），面板自己不再算第二份。
-    function groupById(gid) {
-        if (gid <= 0)
-            return null
-        const list = host.groupList
-        for (var i = 0; i < list.length; i++)
-            if (list[i] && list[i].id === gid)
-                return list[i]
-        return null
-    }
-    function isSelectedRow(row) {
-        if (row === null || row === undefined)
-            return false
-        if (row.k === "group")
-            return row.gid === layerPanel.selectedGroupId
-        // 组选中态：组子树里的成员不单独高亮（框已经代表整组了）。
-        const g = layerPanel.activeGroup
-        if (g !== null) {
-            const mids = g.mids || []
-            if (mids.indexOf(row.id) >= 0)
-                return false
-        }
-        return selIds.indexOf(row.id) >= 0
     }
 
     // 点击面板内别处时先提交正在进行的重命名并收起输入框。遍历当前可见
@@ -652,12 +739,18 @@ Item {
                     anchors.leftMargin: 4
                     icon: "ungroup"
                     tip: "拆散选中的分组（Ctrl+Shift+G）：图层本身保留"
-                    // 只有先点选一个分组（组标题行高亮）才允许拆散，避免
+                    // 只有先点选分组（组标题行高亮）才允许拆散，避免
                     // 「以为在动图层结果把整个组拆了」的误操作（用户反馈）。
-                    usable: layerPanel.activeGroup !== null
+                    usable: layerPanel.selectedGroups.length > 0
                     onBlocked: layerPanel.hintText =
-                               "拆散分组要先点选一个分组：点击组标题行（组行高亮后生效）"
-                    onActivated: bridge.ungroup_group(layerPanel.activeGroup.id)
+                               "拆散分组要先点选分组：点击组标题行（可 Ctrl 多选几个组）"
+                    onActivated: {
+                        // 多组同时选中 → 一次拆完（一条历史）；单组走原接口。
+                        if (layerPanel.selectedGroupIds.length > 1)
+                            bridge.ungroup_selected_layers()
+                        else
+                            bridge.ungroup_group(layerPanel.selectedGroupIds[0])
+                    }
                 }
                 // 删除只保留在右键菜单里：右上角这个 ✕ 太像「关闭面板」，
                 // 误点一次就可能删掉图层（用户反馈）。
@@ -735,7 +828,8 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: layerPanel.activeGroup ? "组混合" : "混合"
+                    text: layerPanel.selectedGroups.length > 1 ? "组混合（多组）"
+                         : (layerPanel.selectedGroups.length > 0 ? "组混合" : "混合")
                     color: "#a9b0b8"
                     font.pixelSize: 11
                 }
@@ -755,8 +849,14 @@ Item {
                         anchors.left: parent.left
                         anchors.leftMargin: 6
                         width: parent.width - 20
-                        text: layerPanel.currentBlendName()
-                        color: layerPanel.editLocked ? "#666c74" : "#e3e7eb"
+                        // 组与散层混选、或多个组的值不一致：目标不明确，
+                        // 显示「—」。
+                        text: (layerPanel.mixedSelection
+                               || (layerPanel.selectedGroups.length > 1
+                                   && !layerPanel.groupsBlendSame))
+                               ? "—" : layerPanel.currentBlendName()
+                        color: (layerPanel.editLocked || layerPanel.mixedSelection)
+                               ? "#666c74" : "#e3e7eb"
                         font.pixelSize: 11
                         elide: Text.ElideRight
                     }
@@ -776,13 +876,17 @@ Item {
                                 layerPanel.hintText = "图层加载中，暂不可修改混合模式"
                                 return
                             }
+                            if (layerPanel.mixedSelection) {
+                                layerPanel.hintText = "同时选中了分组和散层：请只选分组（或只选图层）再改混合模式"
+                                return
+                            }
                             layerPanel.blendListOpen = !layerPanel.blendListOpen
                         }
                     }
                 }
 
                 Rectangle {
-                    visible: layerPanel.activeGroup !== null
+                    visible: layerPanel.groupMode
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
                     height: 14
@@ -790,12 +894,13 @@ Item {
                 }
                 Rectangle {
                     id: passBtn
-                    visible: layerPanel.activeGroup !== null
+                    visible: layerPanel.groupMode
                     anchors.verticalCenter: parent.verticalCenter
                     width: 32
                     height: 18
                     radius: 3
-                    color: layerPanel.activeGroup && layerPanel.activeGroup.pt ? "#2f5b7d" : "#2b3036"
+                    color: layerPanel.groupMode && layerPanel.groupsPassAll
+                           ? "#2f5b7d" : "#2b3036"
                     border.color: "#4a5560"
                     border.width: 1
                     Text {
@@ -808,10 +913,11 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (layerPanel.editLocked || !layerPanel.activeGroup)
+                            if (layerPanel.editLocked || !layerPanel.groupMode)
                                 return
-                            bridge.set_group_pass_through(layerPanel.activeGroup.id,
-                                                          !layerPanel.activeGroup.pt)
+                            // 多组：全部为穿透 → 全部关掉；否则全部打开。
+                            layerPanel.applyGroupProperty(
+                                2, layerPanel.groupsPassAll ? 0 : 1)
                         }
                     }
                 }
@@ -823,7 +929,7 @@ Item {
                 height: 12
                 text: layerPanel.hintText.length > 0
                       ? layerPanel.hintText
-                      : "Ctrl 点击多选 · Shift 连选 · 双击重命名"
+                      : "Ctrl 点击加选 / 取消 · Shift 连选 · 双击名称重命名"
                 color: "#6f767e"
                 font.pixelSize: 10
                 elide: Text.ElideRight
@@ -907,9 +1013,8 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 layerPanel.closeBlendList()
-                                if (layerPanel.activeGroup)
-                                    bridge.set_group_blend_mode(layerPanel.activeGroup.id,
-                                                                modelData.i)
+                                if (layerPanel.groupMode)
+                                    layerPanel.applyGroupProperty(1, modelData.i)
                                 else
                                     bridge.set_layer_blend_mode(-1, modelData.i)
                             }
@@ -1001,7 +1106,12 @@ Item {
                     // 眼睛图标显示「自身意愿」（ev）：组隐藏时成员图标保持原样。
                     // 合成真值 v 只用于缩略图置灰等非图标语义。
                     readonly property bool vis: row !== null && fl.ev === true
-                    readonly property bool sel: layerPanel.isSelectedRow(row)
+                    // 文件夹语义：组行看「整组选中」集合，图层行看 Rust 算好的单独高亮
+                    // 集合（已整组选中的成员不在其中）。
+                    readonly property bool sel: layerRow.isGroup
+                        ? layerPanel.selGroupSet["g" + layerRow.row.gid] === true
+                        : (layerRow.row
+                           && layerPanel.panelSelSet[layerRow.row.id] === true)
                     readonly property bool isMark: row !== null && row.k === "mark"
                     readonly property bool renaming: row !== null
                         && (layerRow.isGroup
@@ -1014,14 +1124,15 @@ Item {
                     // 精简版行内的名字列起点：窄缩略图 + 小间距。
                     readonly property int nameX: (layerPanel.compact ? 30 : 44)
                                                  + layerRow.indent
-                    // 缩略图：layerEpoch = 像素变化，thumbEpoch = 后台分批
-                    // 写入完成（C6）。两者都读一遍当依赖，避免 100 层首次
-                    // 展开时 UI 线程同步缩图。组标题行没有位图，别去问
-                    // layer_thumb_url(-1)。
+                    // 缩略图：URL 只跟 thumbEpoch（位图内容 / 后台缩图批次）走。
+                    // ★绝不能依赖 layerEpoch（= edit_epoch）：删除 / 开关隐藏 /
+                    // 重排这些非像素操作也会 bump edit_epoch，绑上去会让 600+
+                    // 行委托整表重算，每行还要跨 cxx-qt 调一次 layer_thumb_url，
+                    // 删除/开关隐藏直接卡。Rust 侧文件名本身也只用 thumb_epoch。
+                    // 组标题行没有位图，别去问 layer_thumb_url(-1)。
                     readonly property string thumbUrl: {
                         if (layerRow.isGroup)
                             return ""
-                        const epoch = bridge.layerEpoch
                         const batch = bridge.thumbEpoch
                         return row ? bridge.layer_thumb_url(row.i) : ""
                     }
@@ -1175,8 +1286,14 @@ Item {
                             }
                         }
 
+                        // ★只有三角形本身响应折叠。组行其它位置（含文件夹
+                        // 图标、名称）都不拦截事件，落到下面的 rowMa → 只
+                        // 选择分组，不展开/收起（用户定稿）。
                         MouseArea {
-                            anchors.fill: parent
+                            width: layerPanel.compact ? 12 : 14
+                            height: parent.height
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
                             cursorShape: Qt.PointingHandCursor
                             onClicked: if (layerRow.row)
                                 bridge.set_group_collapsed(layerRow.row.gid,
@@ -1196,6 +1313,7 @@ Item {
                         spacing: 2
 
                         Text {
+                            id: nameText
                             width: parent.width
                             height: 16
                             verticalAlignment: Text.AlignVCenter
@@ -1438,8 +1556,10 @@ Item {
                                     openLayerContext(-1, false, pt,
                                                      layerRow.row.gid)
                                 } else {
-                                    if (!layerPanel.isSelectedRow(layerRow.row)
-                                        && layerRow.row && !layerRow.locked)
+                                    // 右键点在「已在多选集合里」的行上：选中态保持
+                                    // 原样（整组选中的成员行不高亮，但它在集合里）。
+                                    if (!layerRow.sel && layerRow.row && !layerRow.locked
+                                        && !layerPanel.inSelection(layerRow.row.id))
                                         bridge.select_layer(layerRow.row.i)
                                     openLayerContext(layerRow.row
                                                      ? layerRow.row.i : -1,
@@ -1701,19 +1821,25 @@ Item {
                                              || (bits & 2) !== 0
                                 const shift = (mouse.modifiers & Qt.ShiftModifier) !== 0
                                               || (bits & 1) !== 0
+                                // ★点选期间抑制 reveal：面板里点组行 / 层行
+                                // 不需要展开所在组（行就在眼前）。不加这个，
+                                // 点组行会因 selected_layerChanged → reveal
+                                // 把该组展开（用户报的「点三角形外也展开」）。
+                                layerPanel._suppressReveal = true
                                 if (layerRow.isGroup) {
                                     // 点组 = 选中整组（画布出并集包围盒、批量变换
-                                    // 吃整组），面板只亮组标题行。
-                                    // Ctrl+点组 = 把整组**并入**当前选择：分组也能
-                                    // 批量选中（两个组、或者「一层 + 一整组」一次
-                                    // 拖动 / 缩放）。
-                                    bridge.select_group(snapRow.gid, ctrl || shift)
+                                    // 吃整组），面板只亮组标题行。修饰键与图层行
+                                    // 同一套：Ctrl = 整组加选 / 取消，Shift = 连选
+                                    // （主选中层到该组的区间并入）。
+                                    bridge.select_group(snapRow.gid,
+                                                        ctrl ? 1 : (shift ? 2 : 0))
                                 } else {
                                     if (!ctrl && !shift)
                                         bridge.sel_clear()
                                     bridge.select_layer_ex(snapRow.i,
                                                            ctrl ? 1 : (shift ? 2 : 0))
                                 }
+                                layerPanel._suppressReveal = false
                             }
                         }
 
@@ -1731,7 +1857,22 @@ Item {
                             listArea.interactive = true
                         }
 
-                        onDoubleClicked: if (layerRow.row && !layerRow.isBase) {
+                        // ★只有双击在**名称文字上**才进入重命名（用户定稿）：
+                        // 双击缩略图、空白处不再弹输入框。`mouse` 是 rowMa 坐标，
+                        // 把名称文字的实际矩形（按内容宽度，不含省略号后的
+                        // 空白）映射过来做命中测试。
+                        onDoubleClicked: (mouse) => {
+                            if (!layerRow.row || layerRow.isBase)
+                                return
+                            const tl = nameText.mapToItem(rowMa, 0, 0)
+                            const nameW = Math.min(nameText.implicitWidth,
+                                                   nameText.width)
+                            const onName = mouse.x >= tl.x
+                                          && mouse.x <= tl.x + Math.max(nameW, 12)
+                                          && mouse.y >= tl.y
+                                          && mouse.y <= tl.y + nameText.height
+                            if (!onName)
+                                return
                             // 先关掉可能正在编辑的其它行，否则两个输入框同时
                             // 抢焦点；设置状态后 renameInput 的 visible 绑定会
                             // 自动获得焦点并在 onVisibleChanged 里全选。
@@ -1899,7 +2040,7 @@ Item {
         anchors.rightMargin: 10
         spacing: 6
         visible: bridge.selected_layer >= 0
-                 || layerPanel.activeGroup !== null
+                 || layerPanel.selectedGroups.length > 0
 
         Rectangle { width: parent.width; height: 1; color: "#31363c" }
 
@@ -1925,7 +2066,7 @@ Item {
 
                 function setValue(x) {
                     value = Math.min(1.0, Math.max(0.0, x / width))
-                    if (layerPanel.activeGroup)
+                    if (layerPanel.groupMode)
                         return // 组：拖动期间只刷显示，松手一次性提交（一条历史）
                     bridge.set_selected_opacity(value, false)
                 }
@@ -1934,9 +2075,9 @@ Item {
                     target: opacitySlider
                     property: "value"
                     // 组焦点优先：点的是组行，滑条就该反映组不透明度。
-                    value: layerPanel.activeGroup
-                           ? layerPanel.activeGroup.o / 100.0
-                           : (host.selLayer ? host.selLayer.o / 100.0 : 1.0)
+                    value: layerPanel.groupMode
+                           ? (layerPanel.selectedGroups[0].o || 0) / 100.0
+                           : (host.selLayer ? (host.selLayer.o || 0) / 100.0 : 1.0)
                     when: !opacitySlider.dragging
                 }
 
@@ -1979,9 +2120,8 @@ Item {
                     }
                     onReleased: {
                         opacitySlider.dragging = false
-                        if (layerPanel.activeGroup)
-                            bridge.set_group_opacity(layerPanel.activeGroup.id,
-                                                     opacitySlider.value)
+                        if (layerPanel.groupMode)
+                            layerPanel.applyGroupProperty(0, opacitySlider.value)
                         else
                             bridge.set_selected_opacity(opacitySlider.value, true)
                     }

@@ -10,6 +10,7 @@
 //! 普通编辑模式（一张图 + 若干随手建的层）和 PSD 分层编辑态走的是同一套
 //! `Document` 方法，没有任何「只有 PSD 才能编组」的门槛。
 use super::super::*;
+use super::layer_cmds::{SEL_RANGE, SEL_TOGGLE};
 
 impl qobject::Bridge {
     /// 分组命令统一的前置检查：后台加载图层期间一律禁用编辑工具。
@@ -152,77 +153,114 @@ impl qobject::Bridge {
         }
     }
 
-    /// 点组标题行：选中整组（含嵌套子组的成员），主选中层为组内最上层。
+    /// 点组标题行：按 `mode` 把整组（含嵌套子组的成员）纳入 / 移出选择，加进
+    /// 选择时主选中层为组内最上层。
     ///
     /// 这是「组 = 一个整体」的入口：成员写进多选集合后，画布的并集包围盒、
-    /// 批量拖动 / 缩放 / 旋转全都自动作用到整组。
+    /// 批量拖动 / 缩放 / 旋转全都自动作用到整组。面板只亮组标题行（见
+    /// `selection_view`）。
     ///
-    /// ★必须剔除**组样式影子层**（`synthetic`）：它们是重烘焙出来的派生层，
+    /// `mode` 与 `select_layer_ex` 同一套：
+    /// * 0 普通点击 = 替换成这一组；
+    /// * 1 Ctrl = 切换：整组已在选择里 → **整组取消**，否则并入（所以能同时
+    ///   选中多个组，或者「一层 + 一整组」）；
+    /// * 2 Shift = 连选：把「主选中层 → 该组」的区间并进现有选择。组行在
+    ///   面板上代表它下面的整块，所以区间延伸到该组最上面的成员；跨组的
+    ///   中间部分照常一起选进来。
+    ///
+    /// ★必须剔除**组样式影子层**（`synthetic`）：这些是重烘焙出来的派生层，
     /// 面板不显示、恒锁定，包围盒往往是整幅画布 —— 混进多选集会让组的框
     /// 一下子撑满画布，看着像选中了整张图。
-    pub fn select_group(mut self: Pin<&mut Self>, group_id: i32, additive: bool) {
+    pub fn select_group(mut self: Pin<&mut Self>, group_id: i32, mode: i32) {
         if group_id <= 0 {
             return;
         }
-        let members = {
+        let members: Vec<usize> = {
             let guard = self.session.borrow();
             match guard.as_ref() {
                 Some(session) => session
                     .doc
                     .group_subtree_layers(group_id as u32)
                     .into_iter()
-                    .filter(|&i| session.doc.is_user_layer(i))
-                    .collect::<Vec<usize>>(),
-                None => Vec::new(),
-            }
-        };
-        let Some(&primary) = members.last() else {
-            // 空组：只把它记成组焦点（面板仍要亮组行、属性编辑仍要能改它）。
-            self.as_mut().set_group_focus(group_id);
-            return;
-        };
-        // Ctrl+点组行 = 把整组**并入**当前选择（分组也能批量选中：两个组、
-        // 或者「一层 + 一整组」）。普通点击 = 替换。
-        let mut picked = if additive {
-            let mut current = self.as_mut().selection_indices();
-            current.extend(members.iter().copied());
-            current.sort_unstable();
-            current.dedup();
-            current
-        } else {
-            members.clone()
-        };
-        picked.retain(|&i| i > 0);
-        self.as_mut().set_selected_layer(primary as i32);
-        self.as_mut().set_selection_indices(&picked);
-        self.as_mut().set_group_focus(group_id);
-        println!(
-            "{{\"phase\":\"ui\",\"event\":\"group-select\",\"id\":{group_id},\
-             \"count\":{},\"additive\":{additive}}}",
-            picked.len()
-        );
-    }
-
-    /// 把「点组行」这件事记成组焦点，并立刻重算 `selected_group_id`。
-    ///
-    /// `set_selection_indices` 内部会发布一次，但那次发布发生在焦点写入之前，
-    /// 所以这里再补发一次（幂等：值没变就不会触发 QML 重建）。
-    pub(in crate::bridge) fn set_group_focus(mut self: Pin<&mut Self>, group_id: i32) {
-        self.group_focus.set(group_id);
-        let ids: Vec<u32> = {
-            let guard = self.session.borrow();
-            match guard.as_ref() {
-                Some(session) => self
-                    .selection_indices()
-                    .into_iter()
-                    .filter_map(|i| session.doc.layers.get(i).map(|l| l.id))
+                    .filter(|&i| i > 0 && session.doc.is_user_layer(i))
                     .collect(),
                 None => Vec::new(),
             }
         };
-        self.as_mut().publish_layer_selection(&ids);
+        let gid = group_id as u32;
+        if members.is_empty() {
+            // 空组：没有成员可写进选择集，只把它记成组焦点（面板仍要亮组行、
+            // 属性编辑仍要能改它）。普通点击 / Ctrl 并入 = 记下，Ctrl 再点 = 取消。
+            let mut focus = self.group_focus.borrow_mut();
+            let present = focus.contains(&gid);
+            if mode == SEL_TOGGLE && present {
+                focus.retain(|g| *g != gid);
+            } else if !present {
+                if mode == 0 {
+                    focus.clear();
+                }
+                focus.push(gid);
+            }
+            drop(focus);
+            if mode == 0 {
+                *self.selection_ids.borrow_mut() = Vec::new();
+                self.as_mut().set_selected_layer(-1);
+            }
+            self.as_mut().sync_layer_selection();
+            return;
+        }
+        let primary = *members.last().unwrap_or(&(members[0])) as i32;
+        let mut current: Vec<usize> = self.as_mut().selection_indices();
+        match mode {
+            SEL_TOGGLE => {
+                let present = members.iter().all(|m| current.contains(m));
+                if present {
+                    // 整组取消：把成员从选择集里摘掉。
+                    current.retain(|i| !members.contains(i));
+                    self.group_focus.borrow_mut().retain(|g| *g != gid);
+                    // 摘掉的包含主选中层 → 主选中层让给集合里剩下的最上一层。
+                    let still = (*self.selected_layer() >= 0)
+                        && current.contains(&(*self.selected_layer() as usize));
+                    if !still {
+                        self.as_mut()
+                            .set_selected_layer(current.last().map_or(-1, |&i| i as i32));
+                    }
+                } else {
+                    current.extend(members.iter().copied());
+                    {
+                        // 记到显式焦点的最后（= 最近点过的组）
+                        let mut focus = self.group_focus.borrow_mut();
+                        focus.retain(|g| *g != gid);
+                        focus.push(gid);
+                    }
+                    self.as_mut().set_selected_layer(primary);
+                }
+                current.sort_unstable();
+                current.dedup();
+            }
+            SEL_RANGE if *self.selected_layer() >= 0 && !current.is_empty() => {
+                // 与图层行的 Shift 连选同一规则：区间并进现有选择（只加不减）。
+                let anchor = *self.selected_layer() as usize;
+                let lo = anchor.min(members[0]);
+                let hi = anchor.max(*members.last().unwrap_or(&members[0]));
+                current.extend(lo..=hi);
+                current.sort_unstable();
+                current.dedup();
+                self.as_mut().set_selected_layer(primary);
+            }
+            _ => {
+                current = members.clone();
+                *self.group_focus.borrow_mut() = vec![gid];
+                self.as_mut().set_selected_layer(primary);
+            }
+        }
+        self.as_mut().set_selection_indices(&current);
+        println!(
+            "{{\"phase\":\"ui\",\"event\":\"group-select\",\"id\":{group_id},\
+             \"mode\":{mode},\"count\":{}}}",
+            current.len()
+        );
     }
-
     /// 拖动图层进出分组。z 序与像素都不变，但两侧组的状态可能改变画面：
     /// * 隐藏组：core 已经把成员的 `visible` 跟着改了（可撤销）；
     /// * 隔离组（非穿透 / 组不透明度 < 100%）：合成时整组先画到缓冲再
@@ -673,6 +711,110 @@ impl qobject::Bridge {
             return;
         }
         self.as_mut().refresh_preview();
+    }
+
+    /// 批量修改多个分组的属性，一条历史（多组同时选中时用）。语义与单组的
+    /// `set_group_opacity` / `set_group_blend_mode` / `set_group_pass_through`
+    /// 完全一致；值没变的组不产生操作。
+    pub fn set_groups_property(
+        mut self: Pin<&mut Self>,
+        group_ids: &QString,
+        kind: i32,
+        value: f32,
+    ) {
+        if !self.group_edit_allowed() {
+            return;
+        }
+        let ids: Vec<u32> =
+            serde_json::from_str(group_ids.to_string().as_str()).unwrap_or_default();
+        if ids.is_empty() {
+            return;
+        }
+        let blend = if kind == 1 {
+            match editcore::BlendMode::from_index(value as i32) {
+                Some(mode) => Some(mode),
+                None => {
+                    self.as_mut()
+                        .set_status(QString::from("未知的混合模式索引"));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let result = {
+            let mut guard = self.session.borrow_mut();
+            match guard.as_mut() {
+                None => Err("no document".to_string()),
+                Some(session) => {
+                    let mut ops = Vec::new();
+                    for &gid in &ids {
+                        let Some(group) = session.doc.find_group(gid) else {
+                            continue;
+                        };
+                        match kind {
+                            0 => {
+                                let to = value.clamp(0.0, 1.0);
+                                if (group.opacity - to).abs() >= f32::EPSILON {
+                                    ops.push(editcore::EditOp::SetGroupOpacity {
+                                        id: gid,
+                                        from: group.opacity,
+                                        to,
+                                    });
+                                }
+                            }
+                            1 => {
+                                let mode = blend.unwrap_or(editcore::BlendMode::Normal);
+                                if group.blend != mode {
+                                    ops.push(editcore::EditOp::SetGroupBlend {
+                                        id: gid,
+                                        from: group.blend,
+                                        to: mode,
+                                    });
+                                }
+                                // 与 core 同语义：非「正常」的组混合只在隔离组下生效。
+                                if mode != editcore::BlendMode::Normal && group.pass_through {
+                                    ops.push(editcore::EditOp::SetGroupPassThrough {
+                                        id: gid,
+                                        from: true,
+                                        to: false,
+                                    });
+                                }
+                            }
+                            _ => {
+                                let pass = value != 0.0;
+                                if group.pass_through != pass {
+                                    ops.push(editcore::EditOp::SetGroupPassThrough {
+                                        id: gid,
+                                        from: group.pass_through,
+                                        to: pass,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    if ops.is_empty() {
+                        Ok(())
+                    } else {
+                        session
+                            .doc
+                            .execute(editcore::EditOp::Batch(ops))
+                            .map_err(|e| e.to_string())
+                            .map(|()| session.dirty = true)
+                    }
+                }
+            }
+        };
+        if let Err(e) = result {
+            self.as_mut().group_hint(&e);
+            return;
+        }
+        self.as_mut().refresh_preview();
+        println!(
+            "{{\"phase\":\"ui\",\"event\":\"groups-property\",\"kind\":{kind},\
+             \"value\":{value},\"groups\":{}}}",
+            ids.len()
+        );
     }
 
     pub fn group_pass_through(self: Pin<&mut Self>, group_id: i32) -> bool {

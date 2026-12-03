@@ -144,13 +144,16 @@ pub mod qobject {
         #[qproperty(QString, layer_selection_ids, cxx_name = "layerSelectionIds")]
         /// 多选：选中图层数量（面板标题 / 批量操作条用）。
         #[qproperty(i32, selected_layer_count, cxx_name = "selectedLayerCount")]
-        /// 当前「整体选中」的分组 id（-1 = 没有）。这是组行高亮的**唯一真值**：
-        /// 面板不再自己记一份，也不按「成员恰好全选」另算一份 —— 两份真值
-        /// 一旦不同步，就会出现「成员行全亮、组行不亮」这种让人困惑的状态。
-        /// 两种来源：① 点了组标题行（显式焦点）；② 多选集合刚好等于某个
-        /// ≥2 成员组的全部成员（例如 Ctrl 逐个点完）→ 派生，和点组行看起来
-        /// 完全一致。
+        /// 当前「整体选中」的分组 id（-1 = 没有；多个组同时选中时是**主组**：
+        /// 最近一次点过的那个）。面板高亮不读它，读下面两个集合。
         #[qproperty(i32, selected_group_id, cxx_name = "selectedGroupId")]
+        /// 整组选中的分组 id 列表（JSON 数组，最外层优先）。多选支持「两个组」
+        /// 「一个组 + 若干散层」，单值装不下 —— 组行高亮、组属性批量编辑都以
+        /// 这份列表为准。真值在 Rust（`selection_view`），面板不再自己推导。
+        #[qproperty(QString, selected_group_ids, cxx_name = "selectedGroupIds")]
+        /// 面板上需要**单独高亮**的图层 id（JSON 数组）。整组选中的组成员不
+        /// 在里面：选中文件夹不等于选中里面的每个文件（用户定稿）。
+        #[qproperty(QString, panel_selection_ids, cxx_name = "panelSelectionIds")]
         /// 文档像素版本（`Document::edit_epoch`）。面板把它混进列表签名，
         /// 像素一改就重建列表 → 缩略图跟着刷新。
         #[qproperty(i32, layer_epoch, cxx_name = "layerEpoch")]
@@ -884,10 +887,12 @@ pub mod qobject {
         #[qinvokable]
         fn ungroup_group(self: Pin<&mut Self>, group_id: i32) -> bool;
 
-        /// 点组标题行：选中整组，主选中层为组内最上层。
-        /// `additive`（Ctrl+点）= 把整组**并入**当前选择，实现分组批量选中。
+        /// 点组标题行：按 `mode` 选中整组，主选中层为组内最上层。
+        /// `mode` 与 `select_layer_ex` 同一套：0 单选（替换）/ 1 Ctrl 切换
+        /// （已在选择里 → 整组取消，否则并入）/ 2 Shift 连选（主选中层到该
+        /// 组的区间并入）。分组也能批量选中：Ctrl 可以同时选中多个组。
         #[qinvokable]
-        fn select_group(self: Pin<&mut Self>, group_id: i32, additive: bool);
+        fn select_group(self: Pin<&mut Self>, group_id: i32, mode: i32);
 
         /// 拖动图层进出分组：group_id=0 表示移到顶层（脱离所有组）。
         /// 只改组织元数据、不改 z 序与像素（画面不变）。
@@ -974,6 +979,17 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_group_pass_through(self: Pin<&mut Self>, group_id: i32, pass: bool);
+
+        /// 批量修改多个分组的属性（多组同时选中时面板的组属性控件走这里），
+        /// **一条历史**。`group_ids` 是 JSON 数组；`kind` 0 = 不透明度、
+        /// 1 = 混合模式索引、2 = 穿透开关（`value` 0 = 关 / 非 0 = 开）。
+        #[qinvokable]
+        fn set_groups_property(
+            self: Pin<&mut Self>,
+            group_ids: &QString,
+            kind: i32,
+            value: f32,
+        );
 
         /// 图层缩略图 URL（面板每行一张；按需生成 + 缓存）。
         #[qinvokable]
@@ -1570,9 +1586,12 @@ pub struct BridgeRust {
     /// 上面那份 id 的 JSON 形式（QML 直接读）。
     layer_selection_ids: QString,
     selected_layer_count: i32,
-    /// 显式「点了组标题行」的组 id（0 = 没有）。只是**提示**，发布给 QML 的
-    /// `selected_group_id` 还要校验它的成员仍在选择集里（见 publish_layer_selection）。
-    group_focus: std::cell::Cell<i32>,
+    selected_group_ids: QString,
+    panel_selection_ids: QString,
+    /// 显式「点过组标题行」的组 id（按点击顺序）。只是**提示**：发布给 QML
+    /// 的选中组集合还要校验它的成员仍在选择集里（见 `selection_view`）。
+    /// 真正离不开它的只有「单成员组 / 空组」—— ≥2 成员的组按成员全选派生。
+    group_focus: RefCell<Vec<u32>>,
     selected_group_id: i32,
     layer_epoch: i32,
     /// 缩略图缓存：(会话 id, 图层 id) → (epoch, file:// URL, 临时文件路径)。
@@ -1769,7 +1788,9 @@ impl Default for BridgeRust {
             selection_ids: RefCell::new(Vec::new()),
             layer_selection_ids: QString::from("[]"),
             selected_layer_count: 0,
-            group_focus: std::cell::Cell::new(0),
+            selected_group_ids: QString::from("[]"),
+            panel_selection_ids: QString::from("[]"),
+            group_focus: RefCell::new(Vec::new()),
             selected_group_id: -1,
             layer_epoch: 0,
             thumb_cache: RefCell::new(std::collections::HashMap::new()),

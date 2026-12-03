@@ -54,6 +54,11 @@ OPS = [
     "layers-dump",                       # ck4 移动后
     "undo",
     "layers-dump",                       # ck5 撤销后 == 基线
+    # ck11 Shift+点组 = 连选（不是 Ctrl 那样只并入）：主选中层(组外顶层 3)
+    # → 该组的区间并入 → 组 + 组外顶层，共 3 层；组仍算整组选中。
+    "select-layer:%d" % OUTSIDE,
+    "group-select:%d,range" % GID,
+    "layer-sel-dump",                    # ck11 期望 3 层
     # ck6：Ctrl 逐个点满成员 —— 面板应亮**组行**（group-focus = gid），
     # 而不是「两行图层都亮、组行不亮」（用户报的困惑点）。
     "select-layer:-1",
@@ -64,6 +69,9 @@ OPS = [
     "select-layer:%d" % OUTSIDE,
     "group-select:%d,add" % GID,
     "layer-sel-dump",
+    # ck12 Ctrl 再点一次组行 = 整组取消（以前只能并入、不能取消）。
+    "group-select:%d,add" % GID,
+    "layer-sel-dump",                    # ck12 期望只剩组外那一层
     # ck8：新建图层落在当前选中层的位置（选中第 1 层 → 新层插到 1 号位，
     # 不再永远跑到整摞最上面）。
     "select-layer:1",
@@ -153,7 +161,7 @@ def main():
     gests = parse_events(lines, "batch-gesture")
     created = parse_events(lines, "group-create")
 
-    if len(dumps) < 3 or not groups or len(sels) < 2 or not gests:
+    if len(dumps) < 3 or not groups or len(sels) < 6 or not gests:
         for line in lines[-30:]:
             print("  |", line)
         print("FAIL 事件不全：dumps=%d groups=%d sels=%d gests=%d"
@@ -251,7 +259,7 @@ def main():
     # ---- ck6 Ctrl 逐个点满一组 → 面板亮组行（group-focus = 组 id） ----
     focus = parse_events(lines, "group-focus")
     focus_ids = [f.get("id") for f in focus]
-    s6 = sels[2]
+    s6 = sels[3]
     print("ck6  ctrl 点满两层后 count=%s focus=%s（全部 focus=%s）"
           % (s6.get("count"), focus_ids[-1] if focus_ids else None, focus_ids))
     want(s6.get("count") == len(MEMBERS),
@@ -262,7 +270,16 @@ def main():
          % (GID, focus_ids))
 
     # ---- ck7 Ctrl+点组行 = 整组并入当前选择（分组批量选中） ----
-    s7 = sels[3]
+    # ---- ck11 Shift+点组 = 区间连选 ----
+    s11 = sels[2]
+    print("ck11 Shift 点组后 count=%s primary=%s" % (s11.get("count"), s11.get("primary")))
+    want(s11.get("count") == len(MEMBERS) + 1,
+         "ck11 Shift+点组应把「主选中层 → 该组」连成 %d 层，实际 %s"
+         % (len(MEMBERS) + 1, s11.get("count")))
+    want(GID in focus_ids,
+         "ck11 Shift 连选到组后该组仍应整组选中（group-focus=%d）" % GID)
+
+    s7 = sels[4]
     print("ck7  组外层 + Ctrl 点组后 count=%s primary=%s"
           % (s7.get("count"), s7.get("primary")))
     want(s7.get("count") == len(MEMBERS) + 1,
@@ -270,6 +287,20 @@ def main():
          % (len(MEMBERS) + 1, s7.get("count")))
     want(focus_ids.count(GID) >= 2,
          "ck7 Ctrl 点组行后仍应报告 group-focus=%d，实际 %s" % (GID, focus_ids))
+
+    # ---- ck12 Ctrl 再点组行 = 整组取消 ----
+    s12 = sels[5]
+    # ck12 那次 Ctrl 之后、下一次选层之前，日志里不该再出现整组选中的组。
+    toggles = [k for k, ln in enumerate(lines)
+               if '"event":"group-select"' in ln and '"mode":1' in ln]
+    new_at = next((k for k, ln in enumerate(lines) if '"event":"layer-new"' in ln), len(lines))
+    ck12_at = toggles[1]
+    stray = [ln for ln in lines[ck12_at:new_at] if '"event":"group-focus"' in ln]
+    print("ck12 Ctrl 再点组后 count=%s primary=%s" % (s12.get("count"), s12.get("primary")))
+    want(s12.get("count") == 1,
+         "ck12 Ctrl 再点一次组行应把整组取消、只剩组外 1 层，实际 %s" % (s12.get("count")))
+    want(not stray,
+         "ck12 整组取消后不该再有整组选中的组，实际 %d 条 group-focus" % len(stray))
 
     # ---- ck8 新建图层落在选中层的位置（不再恒顶） ----
     new_ev = parse_events(lines, "layer-new")
@@ -327,7 +358,7 @@ def main():
         gl = g9[2].get("groups") or []
         prev = {g.get("id"): g for g in (g9[1].get("groups") or [])}
         src_mids = (prev.get(GID) or {}).get("mids") or []
-        s10 = sels[4]
+        s10 = sels[6]
         print("ck10 整组粘贴后组数=%d，选择数=%s（源组 %d 层）"
               % (len(gl), s10.get("count"), len(src_mids)))
         want(len(gl) == 2, "ck10 复制整组粘贴应新建 1 个组（共 2 个），实际 %d" % len(gl))

@@ -39,11 +39,7 @@ impl qobject::Bridge {
             self.as_mut().set_prefab_export_progress(0);
         }
         let selected = self.selection_indices();
-        let selected_group = if *self.selected_group_id() > 0 {
-            Some(*self.selected_group_id() as u32)
-        } else {
-            None
-        };
+        let selected_groups = self.selected_group_list();
 
         let blocked = if self.session.borrow().is_none() {
             "no-document"
@@ -75,9 +71,11 @@ impl qobject::Bridge {
 
         if let Some(session) = self.session.borrow().as_ref() {
             let doc = &session.doc;
-            let all = summarize(doc, ExportScope::All, &selected, selected_group);
-            let visible = summarize(doc, ExportScope::Visible, &selected, selected_group);
-            let chosen = summarize(doc, ExportScope::Selected, &selected, selected_group);
+            let all = summarize(doc, ExportScope::All, &selected, &selected_groups);
+            let visible =
+                summarize(doc, ExportScope::Visible, &selected, &selected_groups);
+            let chosen =
+                summarize(doc, ExportScope::Selected, &selected, &selected_groups);
             let base_name = session
                 .source
                 .as_ref()
@@ -161,17 +159,13 @@ impl qobject::Bridge {
         }
         let scope = ExportScope::parse(&text(&parsed, "scope").unwrap_or_default());
         let selected = self.selection_indices();
-        let selected_group = if *self.selected_group_id() > 0 {
-            Some(*self.selected_group_id() as u32)
-        } else {
-            None
-        };
+        let selected_groups = self.selected_group_list();
         let counts = {
             let guard = self.session.borrow();
             let Some(session) = guard.as_ref() else {
                 return;
             };
-            summarize(&session.doc, scope, &selected, selected_group)
+            summarize(&session.doc, scope, &selected, &selected_groups)
         };
         if counts.layers == 0 {
             self.as_mut()
@@ -219,7 +213,7 @@ impl qobject::Bridge {
             doc,
             options,
             selected_indices: selected,
-            selected_group,
+            selected_groups,
             quality,
         };
         let cancel = Arc::new(AtomicBool::new(false));

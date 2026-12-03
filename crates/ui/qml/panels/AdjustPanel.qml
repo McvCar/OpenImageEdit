@@ -35,7 +35,12 @@ Item {
     // 拖动标题栏移动弹窗（限制在窗口内，别拖丢）。
     function moveTo(nx, ny) {
         userMoved = true
-        x = Math.max(4, Math.min(Math.max(4, host.width - width - 4), nx))
+        // NaN / 未布局保护：host 尺寸还没就绪时 Math.min 会得到 NaN，赋给
+        // x/y 后 Qt 按 0 处理 → 弹窗掉到左上角且再也回不来。
+        if (!isFinite(nx)) nx = x
+        if (!isFinite(ny)) ny = y
+        const maxX = Math.max(4, host.width - width - 4)
+        x = Math.max(4, Math.min(maxX, nx))
         const minY = toolbar.height + 2
         const maxY = Math.max(minY, host.height - height - 8)
         y = Math.max(minY, Math.min(maxY, ny))
@@ -87,7 +92,14 @@ Item {
                         pressY = p.y
                         fromX = adjustPanel.x
                         fromY = adjustPanel.y
+                        // ★拖标题期间禁掉 Flickable：面板内容可滚时它会把
+                        // 拖拽手势抢走（表现为「标题拖不动」）。
+                        adjustFlick.interactive = false
                     }
+                    onReleased: adjustFlick.interactive =
+                                adjustFlick.contentHeight > adjustFlick.height
+                    onCanceled: adjustFlick.interactive =
+                                adjustFlick.contentHeight > adjustFlick.height
                     onPositionChanged: (mouse) => {
                         if (!pressed)
                             return

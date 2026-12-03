@@ -1978,13 +1978,18 @@ impl qobject::Bridge {
                     let t: i32 = it.next().and_then(|p| p.trim().parse().ok()).unwrap_or(0);
                     self.as_mut().move_group_to_group(id, t);
                 }
-                // `group-select:1[,add]` —— add = Ctrl 语义（并进当前选择）。
+                // `group-select:1[,add|toggle|range]` —— add / toggle = Ctrl
+                // 语义（整组已在选择里则取消），range = Shift 连选。
                 other if other.starts_with("group-select:") => {
                     let body = other.trim_start_matches("group-select:");
                     let mut parts = body.split(',');
                     let id: i32 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
-                    let additive = parts.next().map(|s| s.trim() == "add").unwrap_or(false);
-                    self.as_mut().select_group(id, additive);
+                    let mode: i32 = match parts.next().map(|s| s.trim()).unwrap_or("") {
+                        "add" | "toggle" | "1" => super::layer_cmds::SEL_TOGGLE,
+                        "range" | "2" => super::layer_cmds::SEL_RANGE,
+                        _ => 0,
+                    };
+                    self.as_mut().select_group(id, mode);
                 }
                 // `group-rename:1:新名字`
                 other if other.starts_with("group-rename:") => {

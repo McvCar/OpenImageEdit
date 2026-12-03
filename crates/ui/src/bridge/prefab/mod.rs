@@ -102,8 +102,8 @@ pub struct ExportRequest {
     pub options: ExportOptions,
     /// `scope = selected` 时的图层下标（UI 线程从稳定 id 解析）。
     pub selected_indices: Vec<usize>,
-    /// 当前组焦点；`selected` 时整棵子树并入。
-    pub selected_group: Option<GroupId>,
+    /// 当前整组选中的分组；`selected` 时各自的子树并入。
+    pub selected_groups: Vec<GroupId>,
     /// PNG 编码质量（沿用会话的保存质量）。
     pub quality: u8,
 }
@@ -168,7 +168,7 @@ pub fn run_export(
         &request.doc,
         &request.options,
         &request.selected_indices,
-        request.selected_group,
+        &request.selected_groups,
     );
     if model.layer_count == 0 {
         return Err(ExportError::Message(
