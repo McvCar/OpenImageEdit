@@ -315,7 +315,8 @@ fn node_spec<'a>(node: &'a ExportNode, model: &ExportModel, path: &str) -> NodeS
         NodeSpec {
             name: non_empty(&node.name),
             active: node.active,
-            opacity: node.opacity,
+            // 图层 PNG 已烘进自身不透明度，节点上不再重复设置，避免双重变淡。
+            opacity: 1.0,
             size: node.png_size.unwrap_or(node.size),
             anchor: (0.5, 0.5),
             pos: node.pos,

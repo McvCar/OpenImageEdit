@@ -296,6 +296,50 @@ impl EditOp {
         }
     }
 
+    /// 图层渲染缓存（合成器按层缓存的预览缩放位图、面板缩略图缓存）是否
+    /// 需要失效。显隐 / 锁定 / 不透明度 / 混合模式 / 重命名 / 归组 / 选区
+    /// 这类「不碰位图也不碰层表结构」的操作返回 false：
+    /// * 缩略图是图层自身位图的缩放，与可见性 / 不透明度 / 锁定无关；
+    /// * 合成器的缩放位图按层内容缓存，不透明度在混合时现算，偏移在落位
+    ///   时现算 —— 大 PSD 上开关一次眼睛不再触发几百次全尺寸重采样。
+    /// 层表结构变化（增删 / 排序）必须返回 true：合成器的缓存槽按下标
+    /// 对位，层序一换槽里就是别的层了。
+    pub fn invalidates_layer_caches(&self) -> bool {
+        match self {
+            EditOp::SetVisible { .. }
+            | EditOp::SetLocked { .. }
+            | EditOp::SetOpacity { .. }
+            | EditOp::SetBlend { .. }
+            | EditOp::SetGroupBlend { .. }
+            | EditOp::SetGroupOpacity { .. }
+            | EditOp::SetGroupPassThrough { .. }
+            | EditOp::TranslateLayer { .. }
+            | EditOp::RenameLayer { .. }
+            | EditOp::SetGroups { .. }
+            | EditOp::SetLayerGroup { .. }
+            | EditOp::SetBaseVisible { .. }
+            | EditOp::SetSelection { .. }
+            | EditOp::SelectionOptions { .. } => false,
+            EditOp::Batch(ops) => ops.iter().any(|op| op.invalidates_layer_caches()),
+            _ => true,
+        }
+    }
+
+    /// 面板缩略图（按「图层 id + thumb_epoch」缓存）是否需要失效。
+    /// 只关心**已存在图层的位图内容**：增删 / 重排 / 移动图层不改变任何
+    /// 一张已有位图，缩略图可以原样复用。否则「删掉 1 个图层」会把几百
+    /// 张缩略图全部重采样重写盘，同步阻塞 UI（用户报的删除卡顿）。
+    pub fn invalidates_thumbnails(&self) -> bool {
+        match self {
+            EditOp::AddLayer { .. }
+            | EditOp::RemoveLayer { .. }
+            | EditOp::MoveLayer { .. }
+            | EditOp::ReorderLayers { .. } => false,
+            EditOp::Batch(ops) => ops.iter().any(|op| op.invalidates_thumbnails()),
+            other => other.invalidates_layer_caches(),
+        }
+    }
+
     pub fn apply(&self, doc: &mut Document) -> Result<(), EditError> {
         match self {
             EditOp::TransformDocument { transform } => {

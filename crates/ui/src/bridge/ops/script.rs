@@ -422,6 +422,9 @@ impl qobject::Bridge {
                 // ---- 尺子 / 拾色器 ----
                 "ruler-bottom-up" => self.as_mut().update_ruler_bottom_up(true),
                 "ruler-top-down" => self.as_mut().update_ruler_bottom_up(false),
+                // 图层列表行样式（大号 / 精简），设置面板同款持久化入口。
+                "layer-compact" => self.as_mut().update_layer_compact(true),
+                "layer-large" => self.as_mut().update_layer_compact(false),
                 "picker-open" => self.as_mut().picker_begin(),
                 "picker-close" => self.as_mut().picker_close(),
                 "picker-clear" => self.as_mut().picker_clear(),

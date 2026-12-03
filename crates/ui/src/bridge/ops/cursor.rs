@@ -43,6 +43,24 @@ impl qobject::Bridge {
     pub fn modifier_bits(self: Pin<&mut Self>) -> i32 {
         modifier_bits()
     }
+
+    /// 外部文件拖入期间挂起画布自定义光标（`true` = 拖放中）。
+    ///
+    /// 拖放期间光标由系统/OLE 按 drop action 画（复制 = 带加号，链接 =
+    /// 带快捷方式箭头）。我们的 WndProc 对 WM_SETCURSOR 无条件盖回画布
+    /// 光标（+ / − / 剪刀 / 吸管），拖入时就会看到一把刷子而不是"松手会
+    /// 复制还是开新窗口"，所以拖入期间必须让位。
+    pub fn cursor_set_drop_mode(self: Pin<&mut Self>, mode: i32) {
+        set_drop_mode(mode);
+    }
+
+    /// 全局修饰键状态（`GetAsyncKeyState`，bit0 Shift / bit1 Ctrl / bit2 Alt）。
+    ///
+    /// 拖放期间按键消息发给拖拽源进程（资源管理器），本线程的按键队列拿不到
+    /// Ctrl 的按下/抬起，`GetKeyState` 会读到过期状态；只有全局版本可靠。
+    pub fn modifier_bits_global(self: Pin<&mut Self>) -> i32 {
+        modifier_bits_global()
+    }
 }
 
 // ---------------------------------------------------------------- 公共状态 --
@@ -50,11 +68,15 @@ impl qobject::Bridge {
 /// 当前画布期望的光标种类（0 = 不接管）。
 static KIND: AtomicI32 = AtomicI32::new(0);
 
+/// 外部文件拖入中的光标模式：0 = 无拖放（走画布光标），
+/// 1 = 松手插成图层，2 = 松手在新窗口打开。
+static DROP_MODE: AtomicI32 = AtomicI32::new(0);
+
 /// 接管前的系统光标：从剪刀切回十字时用它恢复，免得要等鼠标动一下才变。
 static PREV_CURSOR: Mutex<isize> = Mutex::new(0);
 
-/// 已创建的光标句柄（下标 = 种类）。
-static CURSORS: OnceLock<[isize; 6]> = OnceLock::new();
+/// 已创建的光标句柄（下标 = 种类；6/7 = 拖放「插入图层」/「新窗口」）。
+static CURSORS: OnceLock<[isize; 8]> = OnceLock::new();
 
 /// 已子类化的窗口：(hwnd, 原 WndProc)。
 static HOOKED: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
@@ -93,6 +115,11 @@ fn set_kind(kind: i32) {
 fn refresh() {
     #[cfg(windows)]
     unsafe {
+        // 拖放中：优先画拖放光标（插入 / 新窗口），与画布光标无关。
+        if let Some(cursor) = drop_cursor() {
+            win::SetCursor(cursor);
+            return;
+        }
         let kind = KIND.load(Ordering::Relaxed);
         if kind > 0 {
             if let Some(&cursor) = CURSORS.get().map(|list| &list[kind as usize]) {
@@ -102,6 +129,58 @@ fn refresh() {
             }
         }
     }
+}
+
+/// 当前拖放模式对应的光标句柄（非拖放中 = None）。
+#[cfg(windows)]
+unsafe fn drop_cursor() -> Option<isize> {
+    let mode = DROP_MODE.load(Ordering::Relaxed);
+    if !(1..=2).contains(&mode) {
+        return None;
+    }
+    let cursor = *CURSORS.get()?.get(5 + mode as usize)?;
+    (cursor != 0).then_some(cursor)
+}
+
+fn set_drop_mode(mode: i32) {
+    let mode = mode.clamp(0, 2);
+    let prev = DROP_MODE.swap(mode, Ordering::Relaxed);
+    if prev == mode {
+        return;
+    }
+    #[cfg(windows)]
+    unsafe {
+        // 立刻换光标：Ctrl 按下/松开时鼠标可能一动不动，等 WM_SETCURSOR
+        // 要等下一次移动，看起来就像"光标没反应"。
+        if let Some(cursor) = drop_cursor() {
+            win::SetCursor(cursor);
+        } else if prev > 0 {
+            // 拖放结束：把画布光标钉回去（否则松手后还是拖放光标）。
+            refresh();
+        }
+    }
+}
+
+fn modifier_bits_global() -> i32 {
+    #[cfg(windows)]
+    unsafe {
+        // GetAsyncKeyState 读全局按键状态：拖放期间按键消息属于拖拽源进程，
+        // 本线程队列里的 GetKeyState 状态是过期的。
+        let down = |vk: i32| (win::GetAsyncKeyState(vk) as u16 & 0x8000) != 0;
+        let mut bits = 0;
+        if down(0x10) {
+            bits |= 1; // VK_SHIFT
+        }
+        if down(0x11) {
+            bits |= 2; // VK_CONTROL
+        }
+        if down(0x12) {
+            bits |= 4; // VK_MENU (Alt)
+        }
+        bits
+    }
+    #[cfg(not(windows))]
+    0
 }
 
 fn modifier_bits() -> i32 {
@@ -180,6 +259,12 @@ extern "system" fn window_proc(hwnd: isize, msg: u32, w: usize, l: isize) -> isi
     // 所有调用都只是把消息转交给原始过程/设置光标。
     unsafe {
         if msg == WM_SETCURSOR && (l & 0xFFFF) as i32 == HTCLIENT {
+            // 拖放中优先：系统 DnD 光标会被 Qt/系统反复重设，只有这里
+            // 统一接管，才画得出"插入图层"/"新窗口"两种可区分的样式。
+            if let Some(cursor) = drop_cursor() {
+                SetCursor(cursor);
+                return 1;
+            }
             let kind = KIND.load(Ordering::Relaxed);
             if kind > 0 {
                 if let Some(&cursor) = CURSORS.get().map(|list| &list[kind as usize]) {
@@ -219,10 +304,10 @@ const CURSOR_SIZE: usize = 32;
 #[cfg(windows)]
 type Pixels = [[f32; 4]; CURSOR_SIZE * CURSOR_SIZE];
 
-/// 五枚光标 + 一个空位（下标 0 不用）。建不出来就退化成「不接管」。
+/// 五枚画布光标 + 两枚拖放光标（6/7），下标 0 留空。
 #[cfg(windows)]
-fn build_cursors() -> [isize; 6] {
-    let mut out = [0isize; 6];
+fn build_cursors() -> [isize; 8] {
+    let mut out = [0isize; 8];
     let mut buf: Pixels = [[0.0; 4]; CURSOR_SIZE * CURSOR_SIZE];
     // 加选：十字 + 右下角 "+"
     paint_crosshair(&mut buf);
@@ -245,6 +330,14 @@ fn build_cursors() -> [isize; 6] {
     reset(&mut buf);
     paint_dropper(&mut buf);
     out[5] = unsafe { create_cursor(&buf, DROPPER_HOT.0, DROPPER_HOT.1) }.unwrap_or(0);
+    // 拖入：箭头 + 蓝「+」= 松手插入为新图层。
+    reset(&mut buf);
+    paint_drop_insert(&mut buf);
+    out[6] = unsafe { create_cursor(&buf, 2, 2) }.unwrap_or(0);
+    // Ctrl+拖入：箭头 + 蓝窗口框 = 松手在新窗口打开。
+    reset(&mut buf);
+    paint_drop_new_window(&mut buf);
+    out[7] = unsafe { create_cursor(&buf, 2, 2) }.unwrap_or(0);
     out
 }
 
@@ -359,6 +452,57 @@ fn paint_plus(buf: &mut Pixels) {
 fn paint_minus(buf: &mut Pixels) {
     let (cx, cy, arm) = (26.0, 26.0, 4.5);
     shadowed_line(buf, cx - arm, cy, cx + arm, cy, 0.8);
+}
+
+#[cfg(windows)]
+const BADGE: (u8, u8, u8) = (59, 157, 255);
+
+/// 蓝色徽标线（白色描边保证深浅背景上都看得清）。
+#[cfg(windows)]
+fn badge_line(buf: &mut Pixels, x0: f32, y0: f32, x1: f32, y1: f32, half: f32) {
+    stroke_line(buf, x0 + 1.0, y0 + 1.0, x1 + 1.0, y1 + 1.0, half + 0.5, HALO);
+    stroke_line(buf, x0, y0, x1, y1, half, BADGE);
+}
+
+/// 标准箭头指针（拖放光标的底），热点在左上尖。
+#[cfg(windows)]
+fn paint_pointer(buf: &mut Pixels) {
+    let pts = [
+        (3.0, 3.0),
+        (3.0, 20.0),
+        (8.0, 15.5),
+        (11.0, 23.0),
+        (14.0, 21.5),
+        (11.0, 14.0),
+        (19.0, 14.0),
+    ];
+    for i in 0..pts.len() {
+        let (x0, y0) = pts[i];
+        let (x1, y1) = pts[(i + 1) % pts.len()];
+        shadowed_line(buf, x0, y0, x1, y1, 0.75);
+    }
+}
+
+/// 拖入插入：箭头 + 右下角「+」。
+#[cfg(windows)]
+fn paint_drop_insert(buf: &mut Pixels) {
+    paint_pointer(buf);
+    let (cx, cy, arm) = (25.0, 24.0, 4.0);
+    badge_line(buf, cx - arm, cy, cx + arm, cy, 0.9);
+    badge_line(buf, cx, cy - arm, cx, cy + arm, 0.9);
+}
+
+/// Ctrl+拖入（新窗口）：箭头 + 右下角小窗口框。
+#[cfg(windows)]
+fn paint_drop_new_window(buf: &mut Pixels) {
+    paint_pointer(buf);
+    let (x0, y0, x1, y1) = (20.0, 17.0, 30.0, 27.0);
+    badge_line(buf, x0, y0, x1, y0, 0.8);
+    badge_line(buf, x0, y1, x1, y1, 0.8);
+    badge_line(buf, x0, y0, x0, y1, 0.8);
+    badge_line(buf, x1, y0, x1, y1, 0.8);
+    // 标题栏
+    badge_line(buf, x0, y0 + 3.5, x1, y0 + 3.5, 0.8);
 }
 
 /// 剪刀：两片刀从右侧张开，左侧两个指环，交点即热点。
@@ -638,6 +782,7 @@ mod win {
             param: isize,
         ) -> i32;
         pub fn GetKeyState(vk: i32) -> i16;
+        pub fn GetAsyncKeyState(vk: i32) -> i16;
     }
 
     #[link(name = "kernel32")]

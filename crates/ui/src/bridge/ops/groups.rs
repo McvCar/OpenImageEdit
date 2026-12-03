@@ -293,6 +293,8 @@ impl qobject::Bridge {
 
     /// 折叠 / 展开：纯视图状态，不进撤销栈、不动像素。
     pub fn set_group_collapsed(mut self: Pin<&mut Self>, group_id: i32, collapsed: bool) {
+        // TODO(诊断): 临时面包屑，定位卡死冻结点后移除。
+        println!("{{\"phase\":\"ui\",\"event\":\"breadcrumb\",\"at\":\"collapse-enter\",\"id\":{group_id},\"collapsed\":{collapsed}}}");
         if group_id <= 0 {
             return;
         }
@@ -317,6 +319,8 @@ impl qobject::Bridge {
     /// 展开目标层所在的全部折叠祖先组（读文档真实状态，不看 UI 快照），
     /// 并同步刷新 groups_json / layers_json 给面板。返回是否改动过。
     pub fn reveal_layer_groups(mut self: Pin<&mut Self>, index: i32) -> bool {
+        // TODO(诊断): 临时面包屑，定位卡死冻结点后移除。
+        println!("{{\"phase\":\"ui\",\"event\":\"breadcrumb\",\"at\":\"reveal-enter\",\"index\":{index}}}");
         if index < 0 {
             return false;
         }

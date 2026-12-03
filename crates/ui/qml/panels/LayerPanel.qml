@@ -29,8 +29,115 @@ Item {
     z: 50
     clip: true
 
-    readonly property int rowHeight: 44
-    readonly property int rowSpacing: 3
+    // 行样式：大号版（44px 行，缩略图 + 副信息）/ 精简版（22px 窄行，
+    // PS 风格；设置面板可切换，settings.ini 记忆）。所有行内几何都从
+    // compact 派生，滚动定位 / 拖放落点用的 pitch 自动跟着变。
+    readonly property bool compact: bridge.layerCompact
+    readonly property int rowHeight: compact ? 22 : 44
+    readonly property int rowSpacing: compact ? 1 : 3
+    // 面板模型保留「被折叠祖先藏住」的行（折叠/展开不重建委托）。这里是
+    // 当前真正显示出来的行；拖放落点 / 滚动定位都必须按可见行算，否则
+    // 隐藏行的行高会混进 y → 行号换算里。
+    // ★行集合用 ListModel 增量同步（不是直接拿 JS 数组当 Repeater model）：
+    // 删一层 / 删一个分组只销毁被删的那几行委托，其余行原地复用。用 JS
+    // 数组时模型一换 Repeater 会把 200+ 行全部销毁重建，删除时同步卡 0.5s+
+    // （用户报的「删除分组图层卡顿」）。ListModel 只存稳定的 key，行内容
+    // 仍从 host.layerPanelList[index] 读，保证改名等原地刷新。
+    ListModel { id: panelModel }
+    property var _panelKeys: []
+    property var _panelSigs: []
+    function _panelKey(r) {
+        return r && r.k === "group" ? "g" + r.gid : "l" + r.id
+    }
+    // 行的「静态内容」指纹：下标 / 名称 / 缩进 / 祖先链 / 成员数。
+    // 只有指纹变了才 set 那一行，删除时其余行完全不动。
+    function _panelSig(r) {
+        if (!r)
+            return ""
+        return (r.i !== undefined ? r.i : -1) + "|" + (r.n || "")
+            + "|" + (r.d || 0) + "|" + (r.k || "") + "|" + (r.id || 0)
+            + "|" + (r.gid || 0) + "|" + (r.cnt || 0)
+            + "|" + ((r.anc || []).join(","))
+    }
+    function syncPanelModel(list) {
+        const nextKeys = []
+        const nextSigs = []
+        const nextRows = []
+        for (var i = 0; i < list.length; i++) {
+            nextKeys.push(_panelKey(list[i]))
+            nextSigs.push(_panelSig(list[i]))
+            nextRows.push(list[i])
+        }
+        // 1) 删掉新列表里没有的行（从后往前：只销毁这些委托）。
+        for (var i = _panelKeys.length - 1; i >= 0; i--) {
+            if (nextKeys.indexOf(_panelKeys[i]) < 0) {
+                panelModel.remove(i, 1)
+                _panelKeys.splice(i, 1)
+                _panelSigs.splice(i, 1)
+            }
+        }
+        // 2) 逐位对齐：已存在的行搬到正确位置；内容变了才 set；缺的才插入。
+        for (var i = 0; i < nextKeys.length; i++) {
+            if (_panelKeys[i] === nextKeys[i]) {
+                if (_panelSigs[i] !== nextSigs[i]) {
+                    panelModel.set(i, { rowData: nextRows[i] })
+                    _panelSigs[i] = nextSigs[i]
+                }
+                continue
+            }
+            const j = _panelKeys.indexOf(nextKeys[i])
+            if (j > i) {
+                panelModel.move(j, i, 1)
+                _panelKeys.splice(i, 0, _panelKeys.splice(j, 1)[0])
+                _panelSigs.splice(i, 0, _panelSigs.splice(j, 1)[0])
+            } else {
+                panelModel.insert(i, { rowData: nextRows[i] })
+                _panelKeys.splice(i, 0, nextKeys[i])
+                _panelSigs.splice(i, 0, nextSigs[i])
+            }
+        }
+    }
+    Component.onCompleted: {
+        syncPanelModel(host.layerPanelList)
+        checkDropLog()
+    }
+    // 每次现算（不在绑定里缓存）：layerPanelList 是原地更新的 JS 数组，
+    // 不会发变更通知；绑定属性会读到旧值。只在拖放 / 定位这类低频路径用。
+    function visibleRowsNow() {
+        const list = host.layerPanelList
+        const flags = host.layerFlags
+        const out = []
+        for (var k = 0; k < list.length; k++) {
+            const r = list[k]
+            const anc = r ? (r.anc || []) : []
+            let hid = false
+            for (var a = 0; a < anc.length; a++) {
+                const g = flags["g" + anc[a]]
+                if (g && g.c === true) { hid = true; break }
+            }
+            if (!hid)
+                out.push(r)
+        }
+        return out
+    }
+    // 模型下标 → 可见行下标（前面的隐藏行不计）。
+    function visibleIndexOf(modelIndex) {
+        const list = host.layerPanelList
+        const flags = host.layerFlags
+        let v = 0
+        for (var k = 0; k < modelIndex && k < list.length; k++) {
+            const r = list[k]
+            const anc = r ? (r.anc || []) : []
+            let hid = false
+            for (var a = 0; a < anc.length; a++) {
+                const g = flags["g" + anc[a]]
+                if (g && g.c === true) { hid = true; break }
+            }
+            if (!hid)
+                v++
+        }
+        return v
+    }
     readonly property int multiCount: bridge.selectedLayerCount
     // PSD 阶段 2：图层后台加载完成前，面板所有命令一律灰掉并给进度提示。
     readonly property bool editLocked: bridge.editingLocked
@@ -125,21 +232,30 @@ Item {
         return -1
     }
 
-    function revealLayerRow(index) {
+    // allowExpand：只有「选中变化」这一次才展开祖先链。延后一帧的重试只
+    // 等快照刷新后定位，绝不再展开 —— 否则用户刚收起的分组会被上一次
+    // 选中触发的延迟定位当场又展开。
+    function revealLayerRow(index, allowExpand) {
+        if (allowExpand === undefined)
+            allowExpand = true
         const list = host.layerPanelList
         const row = rowOfLayer(list, index)
-        if (row >= 0) {
+        // ★模型保留被折叠祖先藏住的行 —— 「行存在」不再等于「行可见」。
+        // 先让 bridge 按文档真实状态展开整条祖先链：已展开时是 no-op
+        // （不刷新、不发 JSON），也避开了「同一个 tick 里 QML 快照还没
+        // 刷新」导致判定成可见、于是不去展开的问题。
+        // 折叠是纯视图状态，不进撤销栈、不动像素。
+        let expanded = false
+        if (allowExpand)
+            expanded = bridge.reveal_layer_groups(index)
+        if (!expanded && row >= 0 && !host.isPanelRowHidden(list[row])) {
+            layerPanel._revealTries[index] = 0
             applyRevealRow(index, row, list)
             return
         }
-        // 目标不在显示行里 —— 藏在折叠组。让 bridge 按文档真实组状态
-        // 展开整条祖先链（QML 的 groupList 快照可能过期，不能拿它判断）。
-        // 折叠是纯视图状态，不进撤销栈、不动像素。
-        // bridge 会 NOTIFY groups_json，面板绑定下一帧才刷新；同时还要等
-        // Repeater 建好 delegate，所以定位延到下一帧再做。
+        // 目标仍被折叠祖先藏着（快照/绑定下一帧才刷新）：定位延到下一帧。
         if (layerPanel._revealPending === index)
             return
-        bridge.reveal_layer_groups(index)
         layerPanel._revealPending = index
         if (layerPanel._revealTries[index] === undefined)
             layerPanel._revealTries[index] = 0
@@ -148,7 +264,7 @@ Item {
             return
         Qt.callLater(function() {
             layerPanel._revealPending = -1
-            layerPanel.revealLayerRow(index)
+            layerPanel.revealLayerRow(index, false)
         })
     }
     property int _revealPending: -1
@@ -156,14 +272,16 @@ Item {
     // 真正计算并应用滚动位置。行数据已刷新到这里才调用。
     function applyRevealRow(index, row, list) {
         const pitch = layerPanel.rowHeight + layerPanel.rowSpacing
-        const y0 = row * pitch
+        // row 是模型下标；滚动位置必须按可见行算（模型里含折叠隐藏行）。
+        const vrow = layerPanel.visibleIndexOf(row)
+        const y0 = vrow * pitch
         const y1 = y0 + layerPanel.rowHeight
         const viewH = listArea.height
         // ★展开组后 Repeater 的 delegate 和 layerColumn.height 要到下一帧
         // 才建好，listArea.contentHeight 此刻可能还是旧值。真实 PSD 有几
         // 百层 / 上百组，用它 clamp 会把滚动位置压回旧范围 —— 用户报的
         // 「定位不准」就是这个。用显示行数估算内容高度，不依赖滞后帧。
-        const estH = list.length * pitch + 8
+        const estH = layerPanel.visibleRowsNow().length * pitch + 8
         const contentH = Math.max(listArea.contentHeight, estH)
         let cy = listArea.contentY
         if (y0 < cy)
@@ -175,7 +293,7 @@ Item {
         if (listArea.interactive)
             listArea.contentY = cy
         if (host.reportReveal)
-            host.reportReveal(index, row, listArea.contentY, listArea.height)
+            host.reportReveal(index, vrow, listArea.contentY, listArea.height)
     }
     function rowOfLayer(list, index) {
         for (var k = 0; k < list.length; k++) {
@@ -194,30 +312,30 @@ Item {
     // 拖动图层时悬停到的目标组 id（-1 = 没有）。组行据此高亮，明确提示
     // 「松手会放进这个组」，比只有一条细指示线更醒目。
     property int dropTargetGroupId: -1
-    // 兜底：bridge 调用会同步重建 layerPanelList，正在拖的 delegate 可能
+    // 兜底：bridge 调用会同步改 layerPanelList，正在拖的 delegate 可能
     // 被当场销毁而跳过 onReleased → 绿线 / 组高亮残留。列表一变就清。
+    // 行集合增量同步：删除 / 新增只动对应委托（见 syncPanelModel）。
     Connections {
         target: host
-        function onLayerPanelListChanged() {
+        function onPanelRowsVersionChanged() {
+            layerPanel.syncPanelModel(host.layerPanelList)
             if (dropTargetGroupId >= 0)
                 dropTargetGroupId = -1
             dropIndicator.visible = false
+            layerPanel.checkDropLog()
         }
     }
     // 落点诊断日志通道自检：console.log 在 Windows GUI 下走
     // OutputDebugString，不进 stderr 重定向，所以诊断统一走
     // bridge.dump_panel_rows（原样打印 JSON → stdout 日志可查）。
     property bool _dropLogChecked: false
-    Connections {
-        target: host
-        function onLayerPanelListChanged() {
-            if (!layerPanel._dropLogChecked) {
-                layerPanel._dropLogChecked = true
-                bridge.dump_panel_rows(JSON.stringify(
-                    { d: "drop-log", channel: "ok",
-                      rows: host.layerPanelList.length }))
-            }
-        }
+    function checkDropLog() {
+        if (_dropLogChecked)
+            return
+        _dropLogChecked = true
+        bridge.dump_panel_rows(JSON.stringify(
+            { d: "drop-log", channel: "ok",
+              rows: host.layerPanelList.length }))
     }
     // 选中的 id 集合：面板高亮用它，而不是下标（重排后下标会变）。
     readonly property var selIds: {
@@ -856,23 +974,33 @@ Item {
 
             Repeater {
                 id: layerRepeater
-                model: host.layerPanelList
+                model: panelModel
 
                 delegate: Rectangle {
                     id: layerRow
-                    required property var modelData
                     required property int index
+                    required property var rowData
                     // 暴露输入框给面板级「点击别处提交」逻辑。
                     property alias renameField: renameInput
 
-                    readonly property var row: modelData
+                    // 行内容来自 ListModel 的 rowData 角色：删除其它行时本行
+                    // 不会被整体重建，也不会因为 layerPanelList 换数组而
+                    // 全体重算绑定（删除卡顿）。
+                    readonly property var row: rowData
                     readonly property bool isGroup: row !== null
                         && row !== undefined && row.k === "group"
                     readonly property bool isBase: row !== null && row.base === true
-                    readonly property bool locked: row !== null && row.l === true
+                    // ★行内状态（显隐 / 锁 / 不透明度 / 尺寸位置）从 host.layerFlags
+                    // 查表原位刷新：不再随 layers_json 整表重建委托（卡顿+闪烁修复）。
+                    // 查不到时回退行数据（面板行本身仍带一份快照字段）。
+                    readonly property var fl: row !== null
+                        ? (host.layerFlags[layerRow.isGroup ? "g" + row.gid
+                                                            : "l" + row.i] || row)
+                        : row
+                    readonly property bool locked: row !== null && fl.l === true
                     // 眼睛图标显示「自身意愿」（ev）：组隐藏时成员图标保持原样。
                     // 合成真值 v 只用于缩略图置灰等非图标语义。
-                    readonly property bool vis: row !== null && row.ev === true
+                    readonly property bool vis: row !== null && fl.ev === true
                     readonly property bool sel: layerPanel.isSelectedRow(row)
                     readonly property bool isMark: row !== null && row.k === "mark"
                     readonly property bool renaming: row !== null
@@ -881,7 +1009,11 @@ Item {
                             : (host.renamingIndex !== -1
                                && host.renamingIndex === row.i))
                     // 嵌套缩进：组行与层行都按 depth 排，PSD 的组套组才看得出来。
-                    readonly property int indent: row && row.d ? row.d * 14 : 0
+                    readonly property int indent: row && row.d
+                        ? row.d * (layerPanel.compact ? 10 : 14) : 0
+                    // 精简版行内的名字列起点：窄缩略图 + 小间距。
+                    readonly property int nameX: (layerPanel.compact ? 30 : 44)
+                                                 + layerRow.indent
                     // 缩略图：layerEpoch = 像素变化，thumbEpoch = 后台分批
                     // 写入完成（C6）。两者都读一遍当依赖，避免 100 层首次
                     // 展开时 UI 线程同步缩图。组标题行没有位图，别去问
@@ -893,9 +1025,23 @@ Item {
                         const batch = bridge.thumbEpoch
                         return row ? bridge.layer_thumb_url(row.i) : ""
                     }
+                    // 被折叠祖先藏住？模型保留全部行（折叠不重建委托），
+                    // 靠这里原位显示 / 隐藏。判据与 EditorContent 的
+                    // isPanelRowHidden 一致，显式读 host.layerFlags 建立依赖。
+                    readonly property bool hiddenRow: {
+                        const anc = row ? (row.anc || []) : []
+                        const flags = host.layerFlags
+                        for (var a = 0; a < anc.length; a++) {
+                            const g = flags["g" + anc[a]]
+                            if (g && g.c === true)
+                                return true
+                        }
+                        return false
+                    }
 
                     width: layerColumn.width
                     height: layerPanel.rowHeight
+                    visible: !hiddenRow
                     radius: 5
                     // 拖入目标组：整行高亮成绿色，明确提示「松手放进这里」。
                     readonly property bool dropTarget: layerRow.isGroup
@@ -923,8 +1069,8 @@ Item {
                         id: thumbBox
                         x: 9 + layerRow.indent
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 34
-                        height: 34
+                        width: layerPanel.compact ? 18 : 34
+                        height: layerPanel.compact ? 18 : 34
                         visible: !layerRow.isGroup
                         clip: true
                         opacity: layerRow.vis ? 1.0 : 0.4
@@ -945,7 +1091,11 @@ Item {
                             anchors.fill: parent
                             anchors.margins: 1
                             source: layerRow.thumbUrl
-                            cache: false
+                            // cache：折叠/展开已不再重建委托，但结构变化（增删 /
+                            // 重排 / 编组）仍会重建；URL 未变的缩略图直接命中
+                            // QML 内存缓存，不再从磁盘重读闪烁。URL 按
+                            // (层, pixel_epoch) 唯一，不会有陈旧内容。
+                            cache: true
                             asynchronous: true
                             fillMode: Image.PreserveAspectFit
                             smooth: true
@@ -970,49 +1120,56 @@ Item {
                         z: 3
                         x: 5 + layerRow.indent
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 36
-                        height: 24
+                        width: layerPanel.compact ? 22 : 36
+                        height: layerPanel.rowHeight
                         visible: layerRow.isGroup
 
                         Canvas {
-                            anchors.fill: parent
+                            anchors.centerIn: parent
+                            width: 36
+                            height: layerPanel.rowHeight
+                            // 三角/文件夹按大号行画的固定坐标；精简行等比缩小。
+                            scale: layerPanel.compact ? 0.62 : 1.0
+                            // 折叠态走 flags 表：模型不再随折叠重建，row.c 是
+                            // 建模型时的旧快照。
                             property bool collapsed: layerRow.row
-                                ? layerRow.row.c === true : false
+                                ? (layerRow.fl.c === true) : false
                             onCollapsedChanged: requestPaint()
                             Component.onCompleted: requestPaint()
                             onPaint: {
                                 var ctx = getContext("2d")
                                 ctx.clearRect(0, 0, width, height)
                                 const stroke = "#8ec7ff"
+                                const cy = height / 2 - 12
                                 ctx.strokeStyle = stroke
                                 ctx.fillStyle = stroke
                                 ctx.lineWidth = 1.1
                                 // 折叠三角：折叠 → 向右，展开 → 向下。
                                 ctx.beginPath()
                                 if (collapsed) {
-                                    ctx.moveTo(4, 8)
-                                    ctx.lineTo(4, 16)
-                                    ctx.lineTo(10, 12)
+                                    ctx.moveTo(4, 8 + cy)
+                                    ctx.lineTo(4, 16 + cy)
+                                    ctx.lineTo(10, 12 + cy)
                                 } else {
-                                    ctx.moveTo(3, 9)
-                                    ctx.lineTo(11, 9)
-                                    ctx.lineTo(7, 15)
+                                    ctx.moveTo(3, 9 + cy)
+                                    ctx.lineTo(11, 9 + cy)
+                                    ctx.lineTo(7, 15 + cy)
                                 }
                                 ctx.closePath()
                                 ctx.fill()
                                 // 文件夹：主体 15,8 → 32,19；标签页更短。
                                 ctx.beginPath()
-                                ctx.moveTo(15, 11)
-                                ctx.lineTo(15, 19)
-                                ctx.lineTo(32, 19)
-                                ctx.lineTo(32, 11)
+                                ctx.moveTo(15, 11 + cy)
+                                ctx.lineTo(15, 19 + cy)
+                                ctx.lineTo(32, 19 + cy)
+                                ctx.lineTo(32, 11 + cy)
                                 ctx.closePath()
                                 ctx.stroke()
                                 ctx.beginPath()
-                                ctx.moveTo(15, 11)
-                                ctx.lineTo(15, 8)
-                                ctx.lineTo(22, 8)
-                                ctx.lineTo(24, 11)
+                                ctx.moveTo(15, 11 + cy)
+                                ctx.lineTo(15, 8 + cy)
+                                ctx.lineTo(22, 8 + cy)
+                                ctx.lineTo(24, 11 + cy)
                                 ctx.closePath()
                                 ctx.fill()
                             }
@@ -1023,7 +1180,7 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: if (layerRow.row)
                                 bridge.set_group_collapsed(layerRow.row.gid,
-                                                           !layerRow.row.c)
+                                                           !(layerRow.fl.c === true))
                         }
                     }
 
@@ -1033,8 +1190,8 @@ Item {
                     // **外面**。放在里面时它的隐式高度会把两行文字顶上去、
                     // 副标题被行底边切掉半截（TextInput 即使空着也占一行）。
                     Column {
-                        x: 44 + layerRow.indent
-                        width: parent.width - 44 - 54 - layerRow.indent
+                        x: layerRow.nameX
+                        width: parent.width - layerRow.nameX - 54 - layerRow.indent
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
@@ -1051,24 +1208,30 @@ Item {
                             visible: !layerRow.renaming
                         }
 
+                        // 副信息（尺寸 / 位置 / 类型）：大号版独有；精简版
+                        // 窄行放不下，省掉（PS 行为一致：一行名字）。
                         Text {
                             width: parent.width
                             height: 13
                             verticalAlignment: Text.AlignVCenter
-                            visible: !layerRow.renaming
+                            visible: !layerRow.renaming && !layerPanel.compact
                             text: {
                                 if (!layerRow.row)
                                     return ""
                                 const r = layerRow.row
                                 if (layerRow.isGroup)
                                     return r.cnt + " 个图层 · "
-                                           + (r.c ? "已折叠" : "已展开")
-                                if (layerRow.isBase && r.bd === true)
+                                           + (layerRow.fl.c === true
+                                              ? "已折叠" : "已展开")
+                                if (layerRow.isBase && layerRow.fl.bd === true)
                                     return "背景 · 已清空"
-                                const pos = layerRow.isMark ? "标记" : (r.w + "×" + r.h)
-                                let s = pos + " · " + r.x + "," + r.y
-                                if (r.o !== undefined && r.o < 100)
-                                    s += " · " + r.o + "%"
+                                // 尺寸/位置/不透明度走 flags 表（原位刷新）。
+                                const f = layerRow.fl
+                                const pos = layerRow.isMark ? "标记"
+                                    : ((f.w || 0) + "×" + (f.h || 0))
+                                let s = pos + " · " + (f.x || 0) + "," + (f.y || 0)
+                                if (f.o !== undefined && f.o < 100)
+                                    s += " · " + f.o + "%"
                                 return s
                             }
                             color: layerRow.sel ? "#c2d3e5" : "#79818a"
@@ -1082,9 +1245,9 @@ Item {
                         // ★z 必须高于 rowMa（整行鼠标区在它之后声明、默认盖在上层），
                         // 否则鼠标点不进输入框、光标无法定位 —— 「重命名异常」主因。
                         z: 6
-                        x: 44 + layerRow.indent
-                        y: 6
-                        width: parent.width - 44 - 54 - layerRow.indent
+                        x: layerRow.nameX
+                        y: (parent.height - height) / 2
+                        width: parent.width - layerRow.nameX - 54 - layerRow.indent
                         height: 20
                         visible: layerRow.renaming
                         color: "#ffffff"
@@ -1137,7 +1300,7 @@ Item {
                             height: 17
                             property bool on: layerRow.vis
                             readonly property bool dim: layerRow.isBase
-                                && layerRow.row && layerRow.row.bd === true
+                                && layerRow.row && layerRow.fl.bd === true
                             onOnChanged: requestPaint()
                             onDimChanged: requestPaint()
                             onPaint: {
@@ -1168,14 +1331,14 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             enabled: !(layerRow.isBase && layerRow.row
-                                       && layerRow.row.bd === true)
+                                       && layerRow.fl.bd === true)
                             cursorShape: Qt.PointingHandCursor
                             onClicked: if (layerRow.row) {
                                 if (layerRow.isGroup)
                                     bridge.set_group_visible(layerRow.row.gid,
-                                                             !(layerRow.row.sv === undefined
-                                                               ? layerRow.row.v
-                                                               : layerRow.row.sv))
+                                                             !(layerRow.fl.sv === undefined
+                                                               ? layerRow.fl.v
+                                                               : layerRow.fl.sv))
                                 else if (layerRow.isBase)
                                     bridge.toggle_base_visible()
                                 else
@@ -1302,12 +1465,16 @@ Item {
                                 return
                             if (!reordering && Math.abs(mouse.y - pressY) > 6) {
                                 reordering = true
-                                fromPos = layerRow.index
+                                // gap 是可见行下标，fromPos 也要换算成可见行，
+                                // 否则有折叠行时「原地松手」会误判成移动。
+                                fromPos = layerPanel.visibleIndexOf(layerRow.index)
                             }
                             if (!reordering)
                                 return
                             const pitch = layerPanel.rowHeight + layerPanel.rowSpacing
-                            const total = host.layerPanelList.length
+                            // 落点按「可见行」算：模型里含折叠隐藏行，它们的
+                            // 行高不能混进 y → 行号换算。
+                            const total = layerPanel.visibleRowsNow().length
                             const colY = layerRow.mapToItem(layerColumn, 0, mouse.y).y
                             const raw = colY / pitch
                             const idx = Math.max(0, Math.min(Math.floor(raw), total - 1))
@@ -1317,7 +1484,8 @@ Item {
                             const inUpper = (raw - Math.floor(raw)) < 0.5
                             const gap = Math.max(0, Math.min(inUpper ? idx : idx + 1,
                                                              total - 1))
-                            const above = gap > 0 ? host.layerPanelList[gap - 1] : null
+                            const above = gap > 0
+                                ? layerPanel.visibleRowsNow()[gap - 1] : null
                             lastAbove = above
                             const draggedGroup = layerRow.row && layerRow.isGroup
                                                  ? layerRow.row.gid : 0
@@ -1932,13 +2100,10 @@ Item {
                 active: layerContext.targetGroupId > 0
                 onActivated: {
                     layerContext.visible = false
-                    const list = host.layerPanelList
-                    for (var k = 0; k < list.length; k++)
-                        if (list[k].k === "group"
-                            && list[k].gid === layerContext.targetGroupId) {
-                            bridge.set_group_collapsed(list[k].gid, !list[k].c)
-                            break
-                        }
+                    // 折叠态从 flags 表读：模型不随折叠重建，行快照里的 c 是旧的。
+                    const g = host.layerFlags["g" + layerContext.targetGroupId]
+                    bridge.set_group_collapsed(layerContext.targetGroupId,
+                                               !(g && g.c === true))
                 }
             }
             MenuRow {

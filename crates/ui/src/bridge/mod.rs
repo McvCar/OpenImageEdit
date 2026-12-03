@@ -233,6 +233,8 @@ pub mod qobject {
         #[qproperty(bool, ruler_bottom_up, cxx_name = "rulerBottomUp")]
         /// 图层面板滚轮速度倍率（0.25–8，默认 2）。
         #[qproperty(f32, layer_scroll_speed, cxx_name = "layerScrollSpeed")]
+        /// 图层列表行样式：false = 大号版（默认），true = 精简版（窄行）。
+        #[qproperty(bool, layer_compact, cxx_name = "layerCompact")]
         // ---- 拾色器 (color picker) ----
         #[qproperty(bool, picker_open, cxx_name = "pickerOpen")]
         /// JSON of the last picked color ("" until the first pick).
@@ -1184,6 +1186,11 @@ pub mod qobject {
         #[qinvokable]
         fn update_layer_scroll_speed(self: Pin<&mut Self>, value: f32);
 
+        /// 图层列表行样式：`true` = 精简版（窄行），`false` = 大号版。
+        /// 持久化到 settings.ini。
+        #[qinvokable]
+        fn update_layer_compact(self: Pin<&mut Self>, value: bool);
+
         // ---- P0-4 / P0-5 开关与数值面板 ----
         #[qinvokable]
         fn update_transform_panel_visible(self: Pin<&mut Self>, value: bool);
@@ -1357,6 +1364,16 @@ pub mod qobject {
         #[qinvokable]
         fn modifier_bits(self: Pin<&mut Self>) -> i32;
 
+        /// 外部文件拖入中的光标模式：0 = 无，1 = 插入图层，2 = 新窗口打开。
+        /// 拖放期间系统 DnD 光标会被画布光标覆盖，所以由自绘光标统一接管。
+        #[qinvokable]
+        fn cursor_set_drop_mode(self: Pin<&mut Self>, mode: i32);
+
+        /// 全局修饰键状态位（`GetAsyncKeyState`）。拖放期间按键消息属于
+        /// 拖拽源进程，`modifier_bits()` 会读到过期状态，只能用全局版。
+        #[qinvokable]
+        fn modifier_bits_global(self: Pin<&mut Self>) -> i32;
+
         /// Pop a file handed over by another process ("" when none). QML polls
         /// this from the primary window and opens it either in a new window or
         /// in place, following the "在单独的新窗口显示" setting. This is what
@@ -1487,6 +1504,7 @@ impl Default for AppConfig {
             show_guides: true,
             snap_enabled: true,
             layer_scroll_speed: 2.0,
+            layer_compact: false,
         }
     }
 }
@@ -1596,6 +1614,8 @@ pub struct BridgeRust {
     ruler_bottom_up: bool,
     /// 图层面板滚轮速度倍率（见 `AppConfig::layer_scroll_speed`）。
     layer_scroll_speed: f32,
+    /// 图层列表行样式（见 `AppConfig::layer_compact`）。
+    layer_compact: bool,
     /// True while an image decodes off the UI thread (see `loading`).
     loading: bool,
     /// Downsampling-first open for very large images (see `large_downsample`).
@@ -1778,6 +1798,7 @@ impl Default for BridgeRust {
             adjust_histogram: QString::default(),
             ruler_bottom_up: cfg.ruler_bottom_up,
             layer_scroll_speed: cfg.layer_scroll_speed,
+            layer_compact: cfg.layer_compact,
             loading: false,
             large_downsample: cfg.max_dimension != 0,
             decode_job: RefCell::new(None),
@@ -1878,6 +1899,7 @@ impl qobject::Bridge {
             show_guides: *self.show_guides(),
             snap_enabled: *self.snap_enabled(),
             layer_scroll_speed: *self.layer_scroll_speed(),
+            layer_compact: *self.layer_compact(),
         }
         .save();
     }
@@ -2049,6 +2071,8 @@ impl qobject::Bridge {
     /// 例外：把成员移进/移出带样式的组会改变影子层的输入 —— 跟随刷新
     /// 真的重烘焙了就升级为整幅预览刷新（画面确实变了）。
     fn refresh_groups_only(mut self: Pin<&mut Self>) {
+        // TODO(诊断): 临时面包屑，定位卡死冻结点后移除。
+        println!("{{\"phase\":\"ui\",\"event\":\"breadcrumb\",\"at\":\"groups-only-enter\"}}");
         let rebaked = {
             let mut guard = self.session.borrow_mut();
             guard
@@ -2502,6 +2526,8 @@ impl qobject::Bridge {
     }
 
     fn refresh_preview_inner(mut self: Pin<&mut Self>, zoom_only: bool) {
+        // TODO(诊断): 临时面包屑，定位卡死冻结点后移除。
+        println!("{{\"phase\":\"ui\",\"event\":\"breadcrumb\",\"at\":\"refresh-enter\",\"zoom_only\":{zoom_only}}}");
         let render_t0 = Instant::now();
         let outcome = {
             let mut guard = self.session.borrow_mut();
@@ -2609,7 +2635,6 @@ impl qobject::Bridge {
                     status.clone(),
                     save_url.clone(),
                 );
-                // C1：按领域分组推送（行为逐字不变）。
                 self.as_mut()
                     .sync_layers(layer_count, layers_json, groups_json, marks_json);
                 self.as_mut().sync_overlay();

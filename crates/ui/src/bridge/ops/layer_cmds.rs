@@ -634,7 +634,9 @@ impl qobject::Bridge {
     ///
     /// 走「按需生成 + 缓存」而不是塞进 `layers_json`：`layers_json` 每次
     /// refresh 都会重建（拖动帧也是），在里面缩图会把拖动拖死。这一版按
-    /// (会话, 图层 id, 文档 epoch) 缓存，只有真的改了像素才重出一张，并且
+    /// (会话, 图层 id, `thumb_epoch`) 缓存：只有**图层位图内容**真的变了
+    /// 才重出一张。增删 / 重排 / 显隐 / 不透明度 / 混合模式都不碰缩略图
+    /// —— 否则删一个图层会把几百张缩略图同步重采样重写盘（删除卡顿）。
     /// 顺手把同一层的旧文件删掉，临时目录不会越堆越多。
     pub fn layer_thumb_url(self: Pin<&mut Self>, index: i32) -> QString {
         const THUMB_EDGE: u32 = 40;
@@ -646,7 +648,7 @@ impl qobject::Bridge {
             let Some(layer) = session.doc.layers.get(index.max(0) as usize) else {
                 return QString::default();
             };
-            (session.id, layer.id, session.doc.edit_epoch)
+            (session.id, layer.id, session.doc.thumb_epoch)
         };
         let key = (sid, lid);
         if let Some((cached_epoch, url, _)) = self.thumb_cache.borrow().get(&key) {
@@ -662,6 +664,8 @@ impl qobject::Bridge {
             return QString::default();
         }
         let thumb = {
+            // TODO(诊断): 临时面包屑，定位卡死冻结点后移除。
+            println!("{{\"phase\":\"ui\",\"event\":\"breadcrumb\",\"at\":\"thumb-regen\",\"layer\":{index}}}");
             let guard = self.session.borrow();
             let Some(session) = guard.as_ref() else {
                 return QString::default();

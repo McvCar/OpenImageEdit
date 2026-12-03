@@ -123,7 +123,15 @@ fn plan_nodes(
                 }
 
                 let mut next_ancestors = ancestors.to_vec();
-                next_ancestors.push(node.final_name.clone());
+                // ★一维结构的前缀必须用「本组自己的名字」逐级拼。以前推入的
+                // 是 node.final_name —— flat 下它本身就是「祖先-自己」的完整
+                // 前缀，下一层再 join 一次就会指数级重复（用户报的
+                // `第x关-第x关-01-第x关-第x关-01-ss-…` 文件名）。
+                next_ancestors.push(if flat {
+                    processed.clone()
+                } else {
+                    node.final_name.clone()
+                });
                 plan_nodes(
                     &mut node.children,
                     &child_dir,
@@ -298,5 +306,81 @@ mod tests {
         assert_eq!(sanitize_name("CON"), "_CON");
         assert_eq!(sanitize_name("   "), "unnamed");
         assert_eq!(sanitize_name("x."), "x");
+    }
+
+    fn node(kind: NodeKind, name: &str, children: Vec<ExportNode>) -> ExportNode {
+        ExportNode {
+            kind,
+            name: name.to_string(),
+            final_name: String::new(),
+            file_name: None,
+            file_rel: None,
+            baked_name: None,
+            baked_rel: None,
+            texture_uuid: None,
+            sprite_uuid: None,
+            baked_texture_uuid: None,
+            baked_sprite_uuid: None,
+            dir_rel: None,
+            folder_uuid: None,
+            group_id: None,
+            parent_group_id: None,
+            stable_id: 0,
+            layer_index: None,
+            member_indices: Vec::new(),
+            z: 0,
+            depth: 0,
+            visible: true,
+            active: true,
+            opacity: 1.0,
+            blend: editcore::BlendMode::Normal,
+            bbox: Default::default(),
+            size: (1, 1),
+            center: (0.0, 0.0),
+            pos: (0.0, 0.0),
+            children,
+            png_size: None,
+            baked_size: None,
+            mask_applied: false,
+            clip_baked: false,
+            parent_path: "/".to_string(),
+        }
+    }
+
+    #[test]
+    fn flat_prefix_does_not_repeat_ancestors() {
+        // 组套组：按钮 > 子组 > btn_ok。一维前缀必须是「按钮-子组-btn_ok」；
+        // 不能把已带完整前缀的组名再当祖先拼一次（用户报的大量重复文件名）。
+        let mut nodes = vec![node(
+            NodeKind::Group,
+            "按钮",
+            vec![node(
+                NodeKind::Group,
+                "子组",
+                vec![node(NodeKind::Layer, "btn_ok", Vec::new())],
+            )],
+        )];
+        let mut namespaces: HashMap<String, NameSpace> = HashMap::new();
+        namespaces.entry("images".to_string()).or_default();
+        let mut folders = Vec::new();
+        let mut warnings = Vec::new();
+        plan_nodes(
+            &mut nodes,
+            "images",
+            &[],
+            true,
+            &opts(false, false),
+            false,
+            "rk",
+            &mut namespaces,
+            &mut folders,
+            &mut warnings,
+        );
+        assert_eq!(nodes[0].final_name, "按钮");
+        assert_eq!(nodes[0].children[0].final_name, "按钮-子组");
+        assert_eq!(
+            nodes[0].children[0].children[0].file_rel.as_deref(),
+            Some("images/按钮-子组-btn_ok.png")
+        );
     }
 }

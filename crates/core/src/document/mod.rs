@@ -28,6 +28,18 @@ pub struct Document {
     /// during a drag, live mark moves) deliberately do NOT bump it so each
     /// drag tick can reuse cached scaled layers.
     pub edit_epoch: u64,
+    /// 只在「图层位图或层表结构」真正变化时递增（见
+    /// `EditOp::invalidates_layer_caches`）。显隐 / 锁定 / 不透明度 / 混合
+    /// 模式这类显示状态变化**不**递增：合成器按层缓存的缩放位图与面板
+    /// 缩略图都原样可用。`edit_epoch` 继续承担「任何已提交编辑」的语义。
+    pub pixel_epoch: u64,
+    /// 只有**已存在图层的位图内容**变化时才递增（见
+    /// `EditOp::invalidates_thumbnails`）。面板缩略图按「图层 id + 本计数器」
+    /// 缓存，所以增删 / 重排 / 移动图层这类「层表结构变了、但每层自己的
+    /// 像素没变」的操作不会让几百张缩略图一起重采样重写盘 —— 这正是
+    /// 「删除图层 / 删除分组时卡一下」的根因。合成器仍用 `pixel_epoch`
+    /// （它按层槽位缓存，结构变化必须失效）。
+    pub thumb_epoch: u64,
     /// Auto-naming counter: new layers (extract/paste) are named by their
     /// creation order ("1", "2", ...). Not part of snapshots on purpose, so
     /// names keep increasing across undo/redo.
@@ -630,6 +642,8 @@ impl Document {
             groups: Vec::new(),
             selection: None,
             edit_epoch: 0,
+            pixel_epoch: 0,
+            thumb_epoch: 0,
             next_layer_seq: 0,
             icc: None,
             history: History::new(256),
@@ -740,6 +754,8 @@ impl Document {
             groups,
             selection: None,
             edit_epoch: 0,
+            pixel_epoch: 0,
+            thumb_epoch: 0,
             next_layer_seq: 0,
             icc: None,
             history: History::new(256),
@@ -751,10 +767,18 @@ impl Document {
         // 合成校准就不会因为「只是把几层收进一个组」而失效切回重建画面。
         // 面板刷新由 UI 侧的 groupViewEpoch 负责。
         let metadata_only = op.is_metadata_only();
+        let invalidates = op.invalidates_layer_caches();
+        let thumbs = op.invalidates_thumbnails();
         op.apply(self)?;
         self.history.push(op);
         if !metadata_only {
             self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        }
+        if invalidates {
+            self.pixel_epoch = self.pixel_epoch.wrapping_add(1);
+        }
+        if thumbs {
+            self.thumb_epoch = self.thumb_epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -1287,10 +1311,18 @@ impl Document {
     pub fn undo(&mut self) -> Result<(), EditError> {
         let op = self.history.pop_undo().ok_or(EditError::NothingToUndo)?;
         let metadata_only = op.is_metadata_only();
+        let invalidates = op.invalidates_layer_caches();
+        let thumbs = op.invalidates_thumbnails();
         op.revert(self)?;
         self.history.redo.push(op);
         if !metadata_only {
             self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        }
+        if invalidates {
+            self.pixel_epoch = self.pixel_epoch.wrapping_add(1);
+        }
+        if thumbs {
+            self.thumb_epoch = self.thumb_epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -1298,10 +1330,18 @@ impl Document {
     pub fn redo(&mut self) -> Result<(), EditError> {
         let op = self.history.pop_redo().ok_or(EditError::NothingToRedo)?;
         let metadata_only = op.is_metadata_only();
+        let invalidates = op.invalidates_layer_caches();
+        let thumbs = op.invalidates_thumbnails();
         op.apply(self)?;
         self.history.undo.push(op);
         if !metadata_only {
             self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        }
+        if invalidates {
+            self.pixel_epoch = self.pixel_epoch.wrapping_add(1);
+        }
+        if thumbs {
+            self.thumb_epoch = self.thumb_epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -1649,6 +1689,7 @@ impl Document {
         }
         apply_region(self, target, patch.rect, &patch.image);
         self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        self.pixel_epoch = self.pixel_epoch.wrapping_add(1);
     }
 
     /// 提交一块已经生效的像素改动。`before` / `after` 是同一矩形的两份位图，

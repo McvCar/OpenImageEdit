@@ -144,6 +144,15 @@ impl qobject::Bridge {
         self.persist_config();
     }
 
+    /// 图层列表行样式（大号 / 精简），持久化。
+    pub fn update_layer_compact(mut self: Pin<&mut Self>, value: bool) {
+        if *self.layer_compact() == value {
+            return;
+        }
+        self.as_mut().set_layer_compact(value);
+        self.persist_config();
+    }
+
     /// D13：数值面板显示状态跨启动记忆。
     pub fn update_transform_panel_visible(mut self: Pin<&mut Self>, value: bool) {
         if *self.transform_panel_visible() == value {

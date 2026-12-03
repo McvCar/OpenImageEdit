@@ -90,10 +90,15 @@ fn push_node(node: &ExportNode, out: &mut Vec<Value>, index: &mut usize) {
         "size".into(),
         json!({ "width": node.size.0, "height": node.size.1 }),
     );
-    entry.insert(
-        "opacity".into(),
-        json!((node.opacity.clamp(0.0, 1.0) * 100.0).round() as i32),
-    );
+    // 图层 PNG 已把自身不透明度烘进 alpha（bake.rs），清单里写 100%，
+    // 否则外部按清单渲染会再乘一次。组的不透明度烘焙在组图里、节点上仍
+    // 保留原值（组节点没有 Sprite，不影响子节点）。
+    let opacity = if is_group {
+        (node.opacity.clamp(0.0, 1.0) * 100.0).round() as i32
+    } else {
+        100
+    };
+    entry.insert("opacity".into(), json!(opacity));
     entry.insert(
         "blend".into(),
         json!(format!("{:?}", node.blend).to_lowercase()),

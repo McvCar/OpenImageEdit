@@ -390,7 +390,7 @@ fn thirtytwo_bit_zip_layers_decode_with_prediction() {
 }
 
 #[test]
-fn clips_negative_offsets_and_out_of_bounds_layers() {
+fn keeps_negative_offsets_and_out_of_bounds_layers() {
     let bytes = make_psd(
         6,
         4,
@@ -418,15 +418,23 @@ fn clips_negative_offsets_and_out_of_bounds_layers() {
         ],
     );
     let set = decode_psd_layers(&bytes, DecodeOptions::default()).expect("parse");
-    // The fully-outside layer is dropped; the negative one is cropped.
+    // 画布外的像素必须原样保留：导出 prefab 需要图层真实矩形，不能裁剪。
     let clipped = set
         .layers
         .iter()
         .find(|l| l.name == "clipped")
         .expect("clipped layer");
-    assert_eq!(clipped.offset, (0, 0));
-    assert_eq!(clipped.image.dimensions(), (4, 3));
-    assert!(!set.degraded.is_empty());
+    assert_eq!(clipped.offset, (-1, -2));
+    assert_eq!(clipped.image.dimensions(), (5, 5));
+    let outside = set
+        .layers
+        .iter()
+        .find(|l| l.name == "outside")
+        .expect("fully outside layer is kept");
+    assert_eq!(outside.offset, (20, 20));
+    assert_eq!(outside.image.dimensions(), (2, 2));
+    // 保留画布外像素是正常行为，不应报成降级（否则每个越界层都会弹一条提示）。
+    assert!(!set.degraded.iter().any(|n| n.contains("画布外")));
 }
 
 #[test]

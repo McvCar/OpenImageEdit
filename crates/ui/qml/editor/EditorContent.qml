@@ -498,24 +498,95 @@ Item {
     // would rebuild the whole list ~30x/s; the panel only shows
     // identity/flags, so rebind it only when those actually change.
     // Canvas outlines etc. keep using layerList (live bounds).
+    //
+    // ★卡顿修复：签名只留「行集合结构」（哪些行、什么顺序、叫什么名）。
+    // 显隐 / 锁定 / 不透明度 / 混合 / 尺寸位置这些「行内状态」搬进
+    // layerFlags（下面），变化时只重算一张查询表、行内绑定原位刷新 ——
+    // 不再整个 Repeater 销毁重建。以前开关一次眼睛（SetVisible bump
+    // layerEpoch）就把 600+ 行委托全部销毁重建：整列表闪烁 + 数百毫秒
+    // 卡顿（大 PSD 上尤其明显）。
     readonly property string layerPanelSig: {
-        // 前缀是像素版本：值一变（任何可撤销编辑 / 撤销重做），面板重建一次，
-        // 缩略图跟着重取。拖动帧不 bump 它，所以拖动期间列表不动。
-        // groups_json 也进签名：编组 / 解组 / 重命名 / 折叠都不改像素版本，
-        // 但面板的显示行必须重建，否则组标题行不会出现。
-        let s = bridge.layerEpoch + "|" + bridge.groups_json + "|"
+        // ★只保留「行集合结构」：层的身份 / 顺序 / 归属 / 名称 + 组的结构。
+        // 折叠 / 显隐 / 锁定 / 不透明度 / 混合 / 穿透一律不进签名 —— 它们
+        // 走 layerFlags 原位刷新。以前把整份 groups_json 拼进签名，展开 /
+        // 收起分组、开关组显隐都会把 600+ 行委托全部销毁重建：整列表闪烁 +
+        // 明显卡顿。现在模型保持稳定，折叠只改变行的显示 / 隐藏。
+        let s = ""
+        const groups = groupList
+        for (var g = 0; g < groups.length; g++) {
+            const grp = groups[g]
+            s += "G" + grp.id + ":" + grp.n + ":" + (grp.p || 0) + ":"
+                 + (grp.d || 0) + ":" + (grp.cnt || 0) + ";"
+        }
         for (var i = 0; i < layerList.length; i++) {
             const l = layerList[i]
-            s += l.i + ":" + l.id + ":" + l.n + ":" + l.v + ":" + l.l + ":"
-                 + (l.g || 0) + ":" + Math.round(l.o) + ";"
+            s += l.i + ":" + l.id + ":" + l.n + ":" + (l.g || 0) + ":"
+                 + (l.syn ? 1 : 0) + ":" + (l.bd ? 1 : 0) + ";"
         }
         return s
+    }
+    // 行内状态表：key = "l<index>"（图层行）/ "g<gid>"（组标题行）。
+    // 只在状态真正变化时重建，行内绑定据此原位刷新（不重建委托）。
+    readonly property string layerFlagsSig: {
+        let s = bridge.groups_json + "|"
+        for (var i = 0; i < layerList.length; i++) {
+            const l = layerList[i]
+            s += l.i + ":" + (l.v ? 1 : 0) + ":"
+                 + (l.ev === undefined ? 9 : (l.ev ? 1 : 0)) + ":"
+                 + (l.sv === undefined ? 9 : (l.sv ? 1 : 0)) + ":"
+                 + (l.l ? 1 : 0) + ":" + Math.round(l.o === undefined ? 100 : l.o)
+                 + ":" + (l.b === undefined ? 0 : l.b) + ":"
+                 + (l.bd ? 1 : 0) + ":" + (l.w || 0) + "," + (l.h || 0)
+                 + "," + (l.x || 0) + "," + (l.y || 0) + ";"
+        }
+        return s
+    }
+    property var layerFlags: buildLayerFlags()
+    onLayerFlagsSigChanged: layerFlags = buildLayerFlags()
+    function buildLayerFlags() {
+        const m = {}
+        for (var i = 0; i < layerList.length; i++) {
+            const l = layerList[i]
+            m["l" + l.i] = {
+                v: l.v === true,
+                ev: l.ev === undefined ? (l.v === true) : l.ev === true,
+                sv: l.sv, l: l.l === true,
+                o: Math.round(l.o === undefined ? 100 : l.o),
+                b: l.b, pt: l.pt, bd: l.bd === true,
+                w: l.w, h: l.h, x: l.x, y: l.y
+            }
+        }
+        for (var g = 0; g < groupList.length; g++) {
+            const grp = groupList[g]
+            m["g" + grp.id] = {
+                v: grp.v === true,
+                // 组行的眼睛图标读 ev（与旧的行快照 row.ev = grp.v 一致）。
+                ev: grp.v === true,
+                sv: grp.sv === undefined ? grp.v : grp.sv,
+                l: grp.l === true,
+                c: grp.c === true,
+                o: Math.round(grp.o === undefined ? 100 : grp.o),
+                b: grp.b, pt: grp.pt
+            }
+        }
+        return m
     }
     // 分组元数据（组不是图层，单独一份）。画布点选 / 选层框等仍只读
     // layerList（纯图层行），不会被组标题行污染。
     readonly property var groupList: Layers.parseLayers(bridge.groups_json)
     property var layerPanelList: buildLayerPanelRows()
-    onLayerPanelSigChanged: layerPanelList = buildLayerPanelRows()
+    // 原位改数组 + 版本号：给 layerPanelList 整体赋新数组会触发 QML 对
+    // 200+ 个行对象的 QVariant 深拷贝（实测 ~300ms，删除卡顿的大头）。
+    // 数组内容原地更新，只发一个 int 变更通知；面板的 ListModel 增量同步。
+    property int panelRowsVersion: 0
+    onLayerPanelSigChanged: {
+        const rows = buildLayerPanelRows()
+        const list = root.layerPanelList
+        list.length = 0
+        for (var i = 0; i < rows.length; i++)
+            list.push(rows[i])
+        root.panelRowsVersion++
+    }
     readonly property var selLayer: findSelLayer()
     readonly property var selLayerBox: findLayerBox()
     // ---- 旋转后的图层框 ----
@@ -1418,10 +1489,46 @@ StatusBar {
 }
 
 DropArea {
+    id: fileDrop
     anchors.fill: parent
+    // 拖放期间光标由 Rust 侧自绘接管（画布自定义光标会盖掉系统 DnD 光标，
+    // 见 ops/cursor.rs）：普通拖动显示「箭头+加号」= 插成图层，
+    // Ctrl 显示「箭头+窗口框」= 在新窗口打开。
+    property bool dragging: false
+    property bool ctrlHeld: false
+    property real dragX: 0
+    property real dragY: 0
+
+    onEntered: (drag) => {
+        dragging = true
+        trackDrag(drag)
+        refreshDropMode()
+    }
+    onPositionChanged: (drag) => trackDrag(drag)
+    onExited: {
+        dragging = false
+        bridge.cursor_set_drop_mode(0)
+    }
     onDropped: (drop) => {
+        dragging = false
+        bridge.cursor_set_drop_mode(0)
         if (!drop.hasUrls || drop.urls.length === 0)
             return
+        // Ctrl 判定优先用 Qt 的修饰键；拖放期间 Qt 偶尔拿不到（按键消息
+        // 属于拖拽源进程），再退回全局按键状态。
+        const ctrl = ((drop.modifiers & Qt.ControlModifier) !== 0)
+                  || ((bridge.modifier_bits_global() & 2) !== 0)
+        console.log("DROP-PROBE mods=" + drop.modifiers
+                    + " global=" + bridge.modifier_bits_global()
+                    + " ctrl=" + ctrl + " urls=" + drop.urls.length)
+        // Ctrl+拖动：拖入的文件各开一个新窗口，不碰当前文档。空窗口例外
+        // ——就地打开，否则会留下一个没用的空窗。
+        if (ctrl && bridge.image_width > 0) {
+            for (let i = 0; i < drop.urls.length; i++)
+                root.requestNewWindow(drop.urls[i])
+            root.forceActiveFocus()
+            return
+        }
         // 已有画布 → 把拖入的图片插成新图层（不替换当前文档，也不需要
         // dirty 确认，因为插入不丢内容）；空窗口 → 维持原来的打开流程。
         if (bridge.image_width > 0) {
@@ -1431,6 +1538,55 @@ DropArea {
             confirmThenOpen(drop.urls[0]);
         }
     }
+    function trackDrag(drag) {
+        // 只接受复制：资源管理器同一分区的默认提案是「移动」，接受它
+        // 有让源文件被删掉的风险。
+        drag.accept(Qt.CopyAction)
+        dragX = drag.x
+        dragY = drag.y
+        refreshDropMode()
+    }
+    function refreshDropMode() {
+        if (!dragging)
+            return
+        ctrlHeld = (bridge.modifier_bits_global() & 2) !== 0
+        bridge.cursor_set_drop_mode(ctrlHeld && bridge.image_width > 0 ? 2 : 1)
+        // Qt 在每次 DragOver 里会自己 SetCursor（复制光标），把我们的拖放
+        // 光标盖掉；定时器每轮重新钉一次，否则只能看到 Qt 的样式。
+        bridge.cursor_refresh()
+    }
+
+    // 系统/OLE 光标不一定让我们改（取决于拖拽源是否自绘），所以再给一个
+    // 跟随光标的文字提示，保证「松手会发生什么」始终可见。
+    Rectangle {
+        visible: fileDrop.dragging
+        z: 1000
+        x: Math.max(8, Math.min(fileDrop.dragX + 18, root.width - width - 8))
+        y: Math.max(8, Math.min(fileDrop.dragY + 18, root.height - height - 8))
+        width: dropHintLabel.implicitWidth + 20
+        height: dropHintLabel.implicitHeight + 10
+        radius: 6
+        color: "#e0101214"
+        border.width: 1
+        border.color: fileDrop.ctrlHeld ? "#ffb454" : "#5b9dff"
+        Text {
+            id: dropHintLabel
+            anchors.centerIn: parent
+            color: "#e9eaec"
+            font.pixelSize: 12
+            text: fileDrop.ctrlHeld && bridge.image_width > 0
+                  ? "松开：在新窗口打开"
+                  : "松开：插入为图层"
+        }
+    }
+}
+// Ctrl 按下/松开时鼠标可能一动不动，靠轮询把光标模式跟住（拖放期间
+// 系统不会给 Qt 发键事件）。
+Timer {
+    interval: 80
+    repeat: true
+    running: fileDrop.dragging
+    onTriggered: fileDrop.refreshDropMode()
 }
 
 LayerPanel {
@@ -2744,9 +2900,14 @@ function stepMarkFontSize(dir) {
 }
 
 // 面板显示行 = 图层行 + 组标题行。
-// 组不是图层：这里只在「该组最高的成员」之前插一行标题，折叠时把成员行
-// 隐藏掉。真实 z 序完全不变 —— 编组不该改变画面，所以绝不重排 layerList。
+// 组不是图层：这里只在「该组最高的成员」之前插一行标题。真实 z 序完全不变
+// —— 编组不该改变画面，所以绝不重排 layerList。
 // layerList 保持纯图层行，画布点选 / 选层框 / 缩略图都不受组行影响。
+//
+// ★折叠 / 展开不再重建模型：被折叠祖先藏住的行也保留在列表里，每行带
+//   `anc`（祖先组 id 链），委托据此原位判定 visible。以前折叠会过滤掉
+//   整棵子树 → 模型数组一换，Repeater 就把 600+ 行委托全部销毁重建：
+//   整列表闪烁 + 卡顿。现在折叠只改变行的显隐（行高归零），模型不动。
 function buildLayerPanelRows() {
     const groups = groupList
     const byId = ({})
@@ -2754,6 +2915,18 @@ function buildLayerPanelRows() {
         byId[groups[g].id] = groups[g]
     const rows = []
     const emitted = ({})
+    // 祖先组 id 链（不含自己）：链上任一组折叠，本行就该隐藏。
+    function ancestorsOf(startParent) {
+        const out = []
+        let next = startParent || 0
+        let guard = 0
+        while (next > 0 && byId[next] && guard < 64) {
+            out.push(next)
+            next = byId[next].p || 0
+            guard++
+        }
+        return out
+    }
     function groupRow(grp, empty) {
         return {
             i: -1, id: -grp.id, gid: grp.id, k: "group",
@@ -2765,12 +2938,12 @@ function buildLayerPanelRows() {
             b: grp.b === undefined ? 0 : grp.b,
             pt: grp.pt === undefined ? true : grp.pt,
             c: grp.c, d: grp.d || 0,
+            anc: ancestorsOf(grp.p || 0),
             cnt: empty ? 0 : grp.cnt, mids: grp.mids || [],
             x: 0, y: 0, w: 0, h: 0, g: grp.p || 0, base: false
         }
     }
-    // 祖先链（根 → 自身）。PSD 的组可以套组，折叠必须整棵子树一起收：
-    // 只要链上有任意一组折叠，这层就不出行；组的标题行只在第一次遇到
+    // 祖先链（根 → 自身）。PSD 的组可以套组，小组标题行只在第一次遇到
     // 它的成员（自上而下）时插入，位置天然就是「子树最上面那行」。
     function chainOf(gid) {
         const path = []
@@ -2793,59 +2966,55 @@ function buildLayerPanelRows() {
         if (l.syn)
             continue
         const gid = l.g || 0
-        let hidden = false
         let depth = 0
+        let anc = []
         if (gid > 0 && byId[gid]) {
             const path = chainOf(gid)
             depth = path.length
+            anc = ancestorsOf(gid)
             for (var k = 0; k < path.length; k++) {
                 const grp = path[k]
                 if (!emitted[grp.id]) {
                     emitted[grp.id] = true
                     rows.push(groupRow(grp, false))
                 }
-                if (grp.c) {
-                    hidden = true
-                    break
-                }
             }
         }
-        if (hidden)
-            continue
         // 层行补一个 d（缩进深度）。拷贝一份，别把 d 写回 layerList ——
         // 那份数据还被画布点选 / 选框等逻辑当唯一真值用。
         const row = {}
         for (const key in l)
             row[key] = l[key]
         row.d = depth
+        row.anc = anc
         rows.push(row)
     }
     // 成员被删光的空组仍要留一行，否则用户没有入口把它解散。
-    // 注意两个坑：① 有成员的组「没被 emit」通常是祖先折叠了，不能补一行，
-    // 否则折叠的父组下面会漏出「Inner（空）」；② 空组若在折叠的父组里，
-    // 也要跟着父组一起藏起来。
+    // 有成员的组「没被 emit」通常是祖先折叠了 —— 现在模型保留全部行，
+    // 这种组一定已经 emit 过，不会走到这里补行；空组在折叠的父组里时
+    // 由 anc + 折叠态在委托里隐藏。
     for (var m = 0; m < groups.length; m++) {
         const grp = groups[m]
         if (emitted[grp.id])
             continue
         if ((grp.cnt || 0) > 0)
             continue
-        let foldedParent = false
-        let next = grp.p || 0
-        let guard = 0
-        while (next > 0 && byId[next] && guard < 64) {
-            if (byId[next].c) {
-                foldedParent = true
-                break
-            }
-            next = byId[next].p || 0
-            guard++
-        }
-        if (foldedParent)
-            continue
         rows.push(groupRow(grp, true))
     }
     return rows
+}
+
+// 面板行是否被折叠祖先藏住。拖放 / 探针 / 委托共用这一条判据。
+function isPanelRowHidden(row) {
+    if (!row || !row.anc)
+        return false
+    const flags = root.layerFlags
+    for (var k = 0; k < row.anc.length; k++) {
+        const g = flags["g" + row.anc[k]]
+        if (g && g.c === true)
+            return true
+    }
+    return false
 }
 
 function findSelLayer() {
@@ -2998,7 +3167,7 @@ function openFile(url) {
     // 打开的这个空窗口晾在那儿（"拖图进来却另开一个窗口"就是这么来的）。
     // "在新窗口打开"这个设置只对已经有图的窗口生效。
     if (bridge.openInNewWindow && bridge.image_width > 0)
-        openNewWindow(url)
+        root.requestNewWindow(url)
     else
         bridge.open_file(url)
 }
@@ -3601,6 +3770,10 @@ Timer {
         const out = []
         for (var i = 0; i < root.layerPanelList.length; i++) {
             const r = root.layerPanelList[i]
+            // 模型现在保留被折叠祖先藏住的行，探针只报真正显示出来的行
+            // （与旧行为一致：折叠的子树不出现在显示行里）。
+            if (root.isPanelRowHidden(r))
+                continue
             out.push({ n: r.n, k: r.k || "layer", d: r.d || 0, i: r.i })
         }
         bridge.dump_panel_rows(JSON.stringify(out))
@@ -3641,11 +3814,16 @@ property bool _revealProbeDone: false
 function reportReveal(index, row, contentY, viewH) {
     if (root.probeRevealIndex !== index)
         return
+    // 模型含折叠隐藏行，上报的 rows 要按「真正显示的行」统计。
+    let shown = 0
+    for (var i = 0; i < root.layerPanelList.length; i++)
+        if (!root.isPanelRowHidden(root.layerPanelList[i]))
+            shown++
     // 不用内嵌 JSON：bridge.mark 的 name 字段没转义引号，嵌套 {} 会让
     // 整行不再是合法 JSON，探针无法 raw_decode。用扁平的 key=value。
     bridge.mark("reveal-report:idx=" + index + ",row=" + row
                 + ",cy=" + Math.round(contentY) + ",vh=" + Math.round(viewH)
-                + ",rows=" + root.layerPanelList.length)
+                + ",rows=" + shown)
 }
 
 // Probe: --probe-picker opens the color-picker panel (colors come from

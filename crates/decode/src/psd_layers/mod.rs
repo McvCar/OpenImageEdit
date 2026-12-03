@@ -7,8 +7,10 @@
 //!
 //! The vendored `psd` crate allocates `width * height * 4` bytes for **every**
 //! layer in `PsdLayer::rgba()`. We instead expand the planar channels directly
-//! into the layer rectangle (C3), then crop to the canvas. For a 4000x3000
-//! document with ten 10%-area layers this is ~48 MB instead of ~480 MB.
+//! into the layer's own rectangle (C3) and keep it — including pixels that
+//! stick out of the canvas. Cropping to the canvas used to save memory, but it
+//! permanently discarded out-of-canvas content and shifted the offset, which
+//! made prefab exports smaller than the PSD and visually offset.
 
 use image::RgbaImage;
 use psd::PsdChannelKind;
@@ -37,8 +39,8 @@ pub use rebake::{rebake_group_styles, RebakeHashes};
 use styles::bake_layer_styles;
 use validate::{check_header, validate_psd_layer_records};
 
-/// One editable PSD layer. `image` only covers the layer rectangle after
-/// cropping to the canvas; `offset` is where that rectangle starts.
+/// One editable PSD layer. `image` covers the layer's **full** PSD rectangle
+/// (out-of-canvas pixels included); `offset` is where that rectangle starts.
 #[derive(Debug, Clone)]
 pub struct PsdLayerData {
     pub name: String,
@@ -406,6 +408,11 @@ fn build_layers<F: FnMut(usize, usize)>(
         let bottom = layer.layer_bottom();
         let raw_w = (right as i64 - left as i64 + 1).max(1);
         let raw_h = (bottom as i64 - top as i64 + 1).max(1);
+        // 图层自己的矩形（x1/y1 为右/下开区间），不再钳到画布。
+        let x0 = left;
+        let y0 = top;
+        let x1 = right + 1;
+        let y1 = bottom + 1;
         let mut notes: Vec<String> = Vec::new();
 
         // ---- adjustment layers -----------------------------------------
@@ -498,45 +505,15 @@ fn build_layers<F: FnMut(usize, usize)>(
         if clipping {
             clipped_layers += 1;
         }
-        if left < 0 || top < 0 || right + 1 > cw || bottom + 1 > ch {
-            notes.push("层越出画布，已按画布裁剪".into());
-        }
-
-        // ---- clip the layer rectangle to the canvas --------------------
-        let x0 = left.max(0);
-        let y0 = top.max(0);
-        let x1 = ((right as i64 + 1).min(cw as i64)) as i32;
-        let y1 = ((bottom as i64 + 1).min(ch as i64)) as i32;
-        if x1 <= x0 || y1 <= y0 {
-            notes.push("层完全在画布外，已跳过".into());
-            degraded.extend(notes.iter().cloned());
-            progress(step + 1, total);
-            continue;
-        }
-        let src_x = (x0 - left) as u32;
-        let src_y = (y0 - top) as u32;
-        // A layer record may claim a rectangle larger than the pixel data we
-        // keep; clamp the crop against the channel extent so crop_imm can
-        // never index outside `full`.
-        let avail_w = (raw_w.saturating_sub(src_x as i64)).max(0) as u32;
-        let avail_h = (raw_h.saturating_sub(src_y as i64)).max(0) as u32;
-        let crop_w = ((x1 - x0) as u32).min(avail_w);
-        let crop_h = ((y1 - y0) as u32).min(avail_h);
-        if crop_w == 0 || crop_h == 0 {
-            notes.push("层位图数据不足，已跳过".into());
-            degraded.extend(notes.iter().cloned());
-            progress(step + 1, total);
-            continue;
-        }
-
-        // Expand the channel planes at their **own** rectangle size, then crop
-        // the canvas-visible part out of it.
+        // Expand the channel planes at their **own** rectangle size；整张
+        // 图层矩形（含画布外像素）原样保留。以前这里把矩形裁到画布内，
+        // 对合成没有收益（合成只画 bounds ∩ canvas），却会永久丢掉画布外
+        // 内容：面板 / 导出的 PNG 比 PSD 实际图层小，offset 还被钳到画布
+        // 边缘 → prefab 位置整体偏移。图层完全在画布外也照样保留，这是
+        // 正常情况，不算降级，因此不写 `degraded` 提示。
         //
-        // ★ Reading them at the cropped size instead used to shear the layer:
-        //   a plane is `raw_w` bytes per row, so decoding it as `crop_w` bytes
-        //   per row shifts every row further right. A shape layer that pokes a
-        //   few pixels outside the canvas (a decorative border) turned into a
-        //   parallelogram of diagonal red lines.
+        // ★ 通道平面必须按 `raw_w`（图层自己的宽度）解码：按裁剪后的宽度
+        //   读会让每行错位，越出画布的描边层会变成斜条纹。
         let raw_pixels = raw_w as u64 * raw_h as u64;
         if raw_pixels > 300_000_000 {
             notes.push("层尺寸过大，已按空层处理".into());
@@ -566,9 +543,8 @@ fn build_layers<F: FnMut(usize, usize)>(
         }
         let full = RgbaImage::from_raw(raw_w as u32, raw_h as u32, rgba)
             .ok_or_else(|| "层位图尺寸异常".to_string())?;
-        let image = image::imageops::crop_imm(&full, src_x, src_y, crop_w, crop_h).to_image();
-        let mut image = image;
-        let mut layer_offset = (x0, y0);
+        let mut image = full;
+        let mut layer_offset = (left, top);
 
         // ---- 形状矢量描边的扩边 ---------------------------------------
         // 外描边 / 居中描边会落在路径之外，而形状层的通道位图止于路径

@@ -124,8 +124,10 @@ fn tick(
     Ok(())
 }
 
-/// 单个图层的最终像素：位图/标记平面 + 蒙版 +（基底在集合内时）剪贴。
-/// 不透明度与可见性留在 prefab，不进 PNG。
+/// 单个图层的最终像素：位图/标记平面 + 蒙版 +（基底在集合内时）剪贴 + **自身不透明度**。
+/// 不透明度烘进 alpha，prefab / 清单里该节点的透明度因此写成 100%，
+/// 避免引擎再乘一次导致双重变淡。可见性仍留在 prefab（导出的素材本身
+/// 不应被藏层影响）。
 fn bake_layer(
     doc: &Document,
     index: usize,
@@ -136,7 +138,8 @@ fn bake_layer(
     let (mut image, offset) = layer.plane();
     let mask = layer.mask.as_ref();
     let clip = layer.clipping && node.clip_baked && included.contains(&index);
-    if mask.is_none() && !clip {
+    let opacity = layer.opacity.clamp(0.0, 1.0);
+    if mask.is_none() && !clip && opacity >= 0.999 {
         return image;
     }
     for (x, y, pixel) in image.enumerate_pixels_mut() {
@@ -149,6 +152,7 @@ fn bake_layer(
         if clip {
             alpha *= doc.clip_coverage_at(index, cx, cy);
         }
+        alpha *= opacity;
         pixel.0[3] = alpha.round().clamp(0.0, 255.0) as u8;
     }
     image

@@ -14,7 +14,11 @@ rem ============================================================
 setlocal EnableExtensions
 set "ROOT=%~dp0.."
 set "EXE=%ROOT%\target\debug\imageedit.exe"
-set "PATH=D:\Qt\6.8.3\msvc2022_64\bin;%PATH%"
+rem Qt lives in the repo .tools directory on this machine; the old D:\Qt
+rem location is kept as a fallback for other checkouts.
+set "QTBIN=%ROOT%\.tools\Qt\6.8.3\msvc2022_64\bin"
+if not exist "%QTBIN%\Qt6Core.dll" set "QTBIN=D:\Qt\6.8.3\msvc2022_64\bin"
+set "PATH=%QTBIN%;%PATH%"
 
 rem --- optional rebuild ----------------------------------------
 if /i "%~1"=="build" (

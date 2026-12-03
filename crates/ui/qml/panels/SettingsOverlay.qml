@@ -347,6 +347,58 @@ Rectangle {
 
             Rectangle { width: parent.width; height: 1; color: "#3c4043" }
 
+            // ---- 2c. 图层列表行样式 ----
+            Text {
+                text: "图层列表样式"
+                color: "#b8bcc0"
+                font.pixelSize: 12
+            }
+            Repeater {
+                model: [
+                    { label: "大号版（缩略图 + 尺寸位置副信息）", value: false },
+                    { label: "精简版（窄行高，适合大 PSD 长列表）", value: true }
+                ]
+                delegate: MouseArea {
+                    id: styleRow
+                    required property var modelData
+                    width: 16 + 8 + styleLbl.implicitWidth
+                    height: Math.max(16, styleLbl.implicitHeight)
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: bridge.update_layer_compact(modelData.value)
+
+                    Item {
+                        width: 16
+                        height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 8
+                            color: "transparent"
+                            border.color: bridge.layerCompact === styleRow.modelData.value ? "#6aa9ff" : "#5a6069"
+                            border.width: 2
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: "#6aa9ff"
+                            visible: bridge.layerCompact === styleRow.modelData.value
+                        }
+                    }
+                    Text {
+                        id: styleLbl
+                        x: 24
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: styleRow.modelData.label
+                        color: "#d5d8dd"
+                        font.pixelSize: 12
+                    }
+                }
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#3c4043" }
+
             // ---- 3. open behavior ----
             Text {
                 text: "打开文件时"

@@ -2761,6 +2761,8 @@ impl Session {
         let updated = decode::rebake_group_styles(&mut self.doc, &mut self.fx_hashes);
         if updated > 0 {
             self.doc.edit_epoch = self.doc.edit_epoch.wrapping_add(1);
+            // 重烘焙改的是影子层的位图：渲染缓存一并失效。
+            self.doc.pixel_epoch = self.doc.pixel_epoch.wrapping_add(1);
             self.fx_sig = fx_signature(&self.doc);
             true
         } else {

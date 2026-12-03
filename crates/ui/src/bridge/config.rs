@@ -47,6 +47,9 @@ pub(in crate::bridge) struct AppConfig {
     pub(in crate::bridge) snap_enabled: bool,
     /// 图层面板鼠标滚轮速度倍率（默认 2.0 = 原速两倍）。
     pub(in crate::bridge) layer_scroll_speed: f32,
+    /// 图层列表行样式：`false` = 大号版（44px，缩略图 + 副信息，默认）、
+    /// `true` = 精简版（22px 窄行，PS 风格）。
+    pub(in crate::bridge) layer_compact: bool,
 }
 
 impl AppConfig {
@@ -123,6 +126,7 @@ impl AppConfig {
                                 }
                             }
                         }
+                        "layer_compact" => cfg.layer_compact = value == "true",
                         _ => {}
                     }
                 }
@@ -137,7 +141,7 @@ impl AppConfig {
                 let _ = std::fs::create_dir_all(dir);
             }
             let text = format!(
-                "checker_light={}\nchecker_dark={}\nopen_in_new_window={}\nsave_quality={}\nruler_bottom_up={}\nmax_dimension={}\nsel_border={}\nsel_smooth={}\nsel_feather={}\nsel_tool={}\nsel_wand={}\nsel_quick={}\npaint_spec={}\ntransform_panel_visible={}\nshow_guides={}\nsnap_enabled={}\nlayer_scroll_speed={}\nconfig_version={}\n",
+                "checker_light={}\nchecker_dark={}\nopen_in_new_window={}\nsave_quality={}\nruler_bottom_up={}\nmax_dimension={}\nsel_border={}\nsel_smooth={}\nsel_feather={}\nsel_tool={}\nsel_wand={}\nsel_quick={}\npaint_spec={}\ntransform_panel_visible={}\nshow_guides={}\nsnap_enabled={}\nlayer_scroll_speed={}\nlayer_compact={}\nconfig_version={}\n",
                 self.checker_light,
                 self.checker_dark,
                 self.open_in_new_window,
@@ -155,6 +159,7 @@ impl AppConfig {
                 self.show_guides,
                 self.snap_enabled,
                 self.layer_scroll_speed,
+                self.layer_compact,
                 self.config_version
             );
             let _ = std::fs::write(path, text);

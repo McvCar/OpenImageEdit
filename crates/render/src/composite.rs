@@ -46,8 +46,10 @@ pub(crate) type CachedScaled = (u32, u32, Arc<RgbaImage>);
 /// canvases each tick paid a full-canvas resample per layer (brutal in
 /// debug builds). This composer caches each scaled bitmap between ticks:
 ///
-/// * cache key = `Document::edit_epoch` + target size — any committed edit
-///   (execute / undo / redo) bumps the epoch and drops the cache;
+/// * cache key = `Document::pixel_epoch` + target size — any edit that
+///   changes layer bitmaps or the layer table (execute / undo / redo) bumps
+///   the epoch and drops the cache; display-state-only ops (visibility,
+///   opacity, blend) keep the scaled bitmaps and only re-blend;
 /// * history-free live mutations (drag offsets, live mark moves) do NOT
 ///   bump the epoch, so every drag tick reuses the scaled bitmaps and only
 ///   pays the blend (O(preview px per layer)).
@@ -63,7 +65,7 @@ pub struct PreviewComposer {
     pub(crate) base: Option<CachedScaled>,
     pub(crate) layers: Vec<Option<CachedScaled>>,
     /// 每个有图层蒙版的层的预览尺度覆盖率（乘数），按 (ox, oy, w, h) 缓存。
-    /// 蒙版编辑同样走 `edit_epoch`，`prepare()` 里统一清空。
+    /// 蒙版只在 PSD 导入时产生（没有编辑蒙版的 op），`prepare()` 里统一清空。
     pub(crate) masks: Vec<Option<(i32, i32, u32, u32, Arc<Vec<u8>>)>>,
     /// 每个带烘焙样式、且可能当剪贴基底的层的「内容形状」覆盖率（预览尺度）。
     /// 与 `masks` 同一套缓存键与失效规则（`prepare()` 统一清空）。
@@ -132,15 +134,17 @@ impl PreviewComposer {
         {
             return None;
         }
-        let key = (doc.edit_epoch, target.width, target.height);
+        let key = (doc.pixel_epoch, target.width, target.height);
         if (self.epoch, self.target.0, self.target.1) != key {
-            self.epoch = doc.edit_epoch;
+            self.epoch = doc.pixel_epoch;
             self.target = (target.width, target.height);
             // 背景是否「有洞」=既有不透明像素又有透明像素。全透明背景
             //（透明底 PSD/PNG，如纯图层文档）的透明是正常状态、不是洞，
             // 不该盖；只有从大面积不透明图上挖出的局部透明区才需要 seal
-            // 补住降采样后的分数边界。扫描 O(像素)，只在 edit_epoch 变化时
-            // 做一次（挖洞 / 撤销都会 bump epoch）。
+            // 补住降采样后的分数边界。扫描 O(像素)，只在位图/层表变化
+            //（pixel_epoch）时做一次 —— 显隐 / 不透明度 / 混合模式这些
+            // 显示状态变化不再触发整份缓存重建（大 PSD 开关眼睛不再
+            // 全量重采样，只重新混合）。
             let mut has_opaque = false;
             let mut has_transparent = false;
             for px in doc.base_image().as_raw().chunks_exact(4) {
@@ -176,7 +180,7 @@ impl PreviewComposer {
     ///
     /// The adjustment runs on the **preview-resolution** bitmap of the scope,
     /// never on document pixels, so a slider drag keeps the live-gesture rule
-    /// (document untouched, `edit_epoch` stable, cached scaled layers reused).
+    /// (document untouched, `pixel_epoch` stable, cached scaled layers reused).
     /// `Adjust::apply_in_place` short-circuits when every parameter is
     /// neutral, so an `Adjust::identity()` scope costs nothing.
     /// Markup annotations are drawn last and are never color-adjusted.

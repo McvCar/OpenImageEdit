@@ -53,6 +53,11 @@ Window {
     readonly property bool running: bridge.prefabExportRunning
     readonly property bool canExport: !blocked && !running
         && outputDir.length > 0 && scopeCount > 0 && replacementValid
+    // 当前文档只有 PSD 合并图（未加载图层栈）时，导出只能拿到一张整图。
+    // 窗口下方给出「加载完整 PSD」入口；加载中则显示为不可点的进度按钮。
+    readonly property bool fullPsdLoading: bridge.psdLayersPending
+    readonly property bool needsFullPsd: bridge.fidelityMode && bridge.hasPsdLayers
+    readonly property bool showLoadFull: needsFullPsd || fullPsdLoading
 
     readonly property var resultObj: {
         try {
@@ -173,6 +178,23 @@ Window {
         repeat: true
         running: false
         onTriggered: bridge.poll_prefab_export()
+    }
+
+    // 加载完整 PSD 期间 blocked / 图层计数会变，窗口开着就同步刷新一次。
+    Connections {
+        target: bridge
+        function onPsd_layers_ready() {
+            if (win.visible)
+                win.refresh()
+        }
+        function onPsdLayersPendingChanged() {
+            if (win.visible)
+                win.refresh()
+        }
+        function onFidelityModeChanged() {
+            if (win.visible)
+                win.refresh()
+        }
     }
 
     FolderDialog {
@@ -458,10 +480,16 @@ Window {
 
         Text {
             visible: win.blocked
+            width: parent.width
             text: win.blockedCode === "no-document" ? "没有可导出的文档"
-                  : "请先进入分层编辑并等待图层加载完成"
+                  : (win.blockedCode === "psd-pending"
+                     ? "正在加载完整 PSD 图层，完成前无法按图层导出…"
+                     : (win.blockedCode === "fidelity-mode"
+                        ? "当前显示的是 PSD 合并图，先加载完整 PSD 才能按图层 / 分组导出"
+                        : "请先进入分层编辑并等待图层加载完成"))
             color: "#e0c060"
             font.pixelSize: 12
+            wrapMode: Text.WrapAnywhere
         }
 
         // ---- 导出位置 ----
@@ -601,6 +629,43 @@ Window {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: bridge.reveal_prefab_export_dir()
                 }
+            }
+        }
+    }
+
+    // ---- 左下：加载完整 PSD（只有合并图时才有意义） ----
+    Rectangle {
+        id: loadFullButton
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 20
+        anchors.bottomMargin: 16
+        width: 140
+        height: 30
+        radius: 4
+        visible: win.showLoadFull
+        color: !win.needsFullPsd || win.fullPsdLoading ? "#232528"
+               : (loadFullHover.containsMouse ? "#3d5a80" : "#2b2e33")
+        border.color: win.needsFullPsd && !win.fullPsdLoading
+                      ? "#6aa9ff" : "#3c4043"
+        opacity: win.fullPsdLoading ? 0.7 : 1.0
+        Text {
+            anchors.centerIn: parent
+            text: win.fullPsdLoading ? "正在加载完整 PSD…" : "加载完整 PSD"
+            color: win.needsFullPsd && !win.fullPsdLoading
+                   ? "#e9eaec" : "#8b9096"
+            font.pixelSize: 12
+            font.bold: !win.fullPsdLoading
+        }
+        MouseArea {
+            id: loadFullHover
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: win.needsFullPsd && !win.fullPsdLoading
+                         ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: {
+                if (win.needsFullPsd && !win.fullPsdLoading)
+                    bridge.enter_layered_editing()
             }
         }
     }
